@@ -306,6 +306,26 @@
       },
       "minItems": 1,
       "type": "array"
+    },
+    "sourcePostureChecks": {
+      "description": "The posture checks a source peer must pass for the rules to apply\nto it (NetBird version, OS, location…), by their NetBird names.\nUnset: the policy keeps whatever NetBird holds (set in the\ndashboard). Set, even to `[]`: owned, the list replaces NetBird's.",
+      "items": {
+        "description": "A NetBird posture check, by its NetBird name (unique there), as made in\nthe dashboard or the API: resolved to its id on every reconcile.",
+        "properties": {
+          "external": {
+            "description": "The name of a posture check in NetBird.",
+            "maxLength": 253,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "external"
+        ],
+        "type": "object"
+      },
+      "nullable": true,
+      "type": "array"
     }
   },
   "required": [

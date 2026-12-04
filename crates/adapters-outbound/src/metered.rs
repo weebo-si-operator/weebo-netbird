@@ -212,6 +212,11 @@ impl RemoteGateway for MeteredGateway {
         self.metered("peers", || self.inner.peers()).await
     }
 
+    async fn posture_checks(&self) -> Result<Vec<Named>, GatewayError> {
+        self.metered("posture_checks", || self.inner.posture_checks())
+            .await
+    }
+
     async fn account(&self) -> Result<(String, AccountSettings), GatewayError> {
         self.metered("account", || self.inner.account()).await
     }

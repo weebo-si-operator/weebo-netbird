@@ -43,6 +43,7 @@ spec:
 | `enabled` | `boolean` | no | `true` | `false` keeps the policy but stops enforcing it. |
 | [`instanceRef`](#spec.instanceRef) | `object` | no |  | The instance this object lives on. Without `kind`, the instance is found by name: a cluster-wide operator looks for a cluster-scoped instance first, then for a local instance in this object's namespace; an operator limited to one namespace only uses local instances of the object's namespace. |
 | [`rules`](#spec.rules) | `object[]` | yes |  | The policy's rules. The whole list is owned, matched by `name`.<br /><br />Constraints: `minItems: 1` |
+| [`sourcePostureChecks`](#spec.sourcePostureChecks) | `object[]` | no |  | The posture checks a source peer must pass for the rules to apply to it (NetBird version, OS, location…), by their NetBird names. Unset: the policy keeps whatever NetBird holds (set in the dashboard). Set, even to `[]`: owned, the list replaces NetBird's. |
 
 ### `spec.instanceRef` [#spec.instanceRef]
 
@@ -139,6 +140,12 @@ spec:
 **Rules**
 
 - a group reference names a NetbirdGroup (name) or a NetBird group (external), exactly one — `has(self.name) != has(self.external)`
+
+### `spec.sourcePostureChecks[]` [#spec.sourcePostureChecks]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `external` | `string` | yes |  | The name of a posture check in NetBird.<br /><br />Constraints: `minLength: 1`, `maxLength: 253` |
 
 ## Build a manifest
 

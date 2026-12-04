@@ -774,6 +774,7 @@ mod tests {
             description: String::new(),
             enabled: true,
             rules: vec![],
+            source_posture_checks: None,
         });
         let world = World::default();
         world.gateway.lose_answers(true);

@@ -2,7 +2,7 @@ use kube::{CustomResource, ResourceExt};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::common::{DeletionPolicy, GroupRef, InstanceRef, yes};
+use crate::common::{DeletionPolicy, GroupRef, InstanceRef, PostureCheckRef, yes};
 use crate::status::Status;
 
 /// A NetBird access-control policy, its rules embedded (NetBird has no
@@ -35,6 +35,12 @@ pub struct NetbirdPolicySpec {
     /// The policy's rules. The whole list is owned, matched by `name`.
     #[schemars(length(min = 1))]
     pub rules: Vec<PolicyRule>,
+    /// The posture checks a source peer must pass for the rules to apply
+    /// to it (NetBird version, OS, location…), by their NetBird names.
+    /// Unset: the policy keeps whatever NetBird holds (set in the
+    /// dashboard). Set, even to `[]`: owned, the list replaces NetBird's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_posture_checks: Option<Vec<PostureCheckRef>>,
     #[serde(default)]
     pub deletion_policy: DeletionPolicy,
 }

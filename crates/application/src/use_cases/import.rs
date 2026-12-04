@@ -505,6 +505,9 @@ impl RemoteGateway for DryRun<'_> {
     async fn peers(&self) -> Result<Vec<Named>, GatewayError> {
         self.inner.peers().await
     }
+    async fn posture_checks(&self) -> Result<Vec<Named>, GatewayError> {
+        self.inner.posture_checks().await
+    }
     async fn account(&self) -> Result<(String, AccountSettings), GatewayError> {
         self.inner.account().await
     }

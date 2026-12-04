@@ -116,6 +116,7 @@ pub trait RemoteGateway: Send + Sync {
     async fn delete(&self, kind: &Kind, id: &str) -> Result<(), GatewayError>;
     async fn groups(&self) -> Result<Vec<Named>, GatewayError>;
     async fn peers(&self) -> Result<Vec<Named>, GatewayError>;
+    async fn posture_checks(&self) -> Result<Vec<Named>, GatewayError>;
     /// The account's id and settings (one account per self-hosted server).
     async fn account(&self) -> Result<(String, AccountSettings), GatewayError>;
     /// Writes the `Some` fields of `settings`, every other setting sent

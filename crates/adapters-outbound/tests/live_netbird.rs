@@ -14,11 +14,15 @@ use application::ports::{GatewayError, RemoteGateway};
 use domain::model::*;
 use netbird_client::Client;
 
-fn gateway() -> NetbirdGateway {
+fn client() -> Client {
     let url = std::env::var("NETBIRD_URL").expect("NETBIRD_URL");
     let token = std::env::var("NETBIRD_TOKEN").expect("NETBIRD_TOKEN");
     let http = Client::http_client(None, false).unwrap();
-    NetbirdGateway::new(Client::new(&url, token, http).unwrap())
+    Client::new(&url, token, http).unwrap()
+}
+
+fn gateway() -> NetbirdGateway {
+    NetbirdGateway::new(client())
 }
 
 /// Names unique per run: a failed run leaves its objects behind, and
@@ -155,8 +159,29 @@ async fn every_v0_1_kind_round_trips() {
         .is_empty()
     );
 
-    // Policy towards the resource; in sync once read back.
+    // A posture check (no kind of its own yet: made through the API),
+    // found by name.
+    let check: serde_json::Value = client()
+        .post(
+            &["posture-checks"],
+            &serde_json::json!({"name": n("live-min-version"), "description": "",
+                "checks": {"nb_version_check": {"min_version": "0.25.0"}}}),
+        )
+        .await
+        .unwrap();
+    let pc = check["id"].as_str().unwrap().to_string();
+    let listed = gw.posture_checks().await.unwrap();
+    assert!(
+        listed
+            .iter()
+            .any(|c| c.id == pc && c.name == n("live-min-version")),
+        "{listed:?}"
+    );
+
+    // Policy towards the resource, behind the posture check; in sync once
+    // read back.
     let policy = Policy {
+        source_posture_checks: Some(vec![pc.clone()]),
         name: n("live-ssh"),
         description: String::new(),
         enabled: true,
@@ -189,8 +214,20 @@ async fn every_v0_1_kind_round_trips() {
         drift(&Object::Policy(policy.clone()), &remote).is_empty(),
         "{remote:?}"
     );
+    // Not owned: the posture check is kept.
     let mut changed = policy.clone();
     changed.rules[0].ports = vec!["2222".into()];
+    changed.source_posture_checks = None;
+    gw.update(&Kind::Policy, &p, &Object::Policy(changed.clone()))
+        .await
+        .unwrap();
+    let Some(Object::Policy(read)) = gw.read(&Kind::Policy, &p).await.unwrap() else {
+        panic!("no policy");
+    };
+    assert_eq!(read.source_posture_checks, Some(vec![pc.clone()]));
+    assert!(drift(&Object::Policy(changed.clone()), &Object::Policy(read)).is_empty());
+    // Owned and empty: removed.
+    changed.source_posture_checks = Some(vec![]);
     gw.update(&Kind::Policy, &p, &Object::Policy(changed.clone()))
         .await
         .unwrap();
@@ -306,6 +343,7 @@ async fn every_v0_1_kind_round_trips() {
         gw.read(&rkind, &res).await.unwrap().is_none(),
         "the network's resources go with it"
     );
+    client().delete(&["posture-checks", &pc]).await.unwrap();
     gw.delete(&Kind::Group, &g).await.unwrap();
     assert!(matches!(
         gw.delete(&Kind::Group, &g).await,

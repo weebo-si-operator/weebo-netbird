@@ -47,6 +47,7 @@ pub struct FakeGateway {
     account: Mutex<AccountSettings>,
     dns_groups: Mutex<Vec<String>>,
     peers: Mutex<Vec<Named>>,
+    posture_checks: Mutex<Vec<Named>>,
 }
 
 impl Default for FakeGateway {
@@ -64,6 +65,7 @@ impl Default for FakeGateway {
             account: Mutex::default(),
             dns_groups: Mutex::default(),
             peers: Mutex::default(),
+            posture_checks: Mutex::default(),
         }
     }
 }
@@ -117,6 +119,13 @@ impl FakeGateway {
 
     pub fn add_peer(&self, id: &str, name: &str) {
         self.peers.lock().unwrap().push(Named {
+            id: id.into(),
+            name: name.into(),
+        });
+    }
+
+    pub fn add_posture_check(&self, id: &str, name: &str) {
+        self.posture_checks.lock().unwrap().push(Named {
             id: id.into(),
             name: name.into(),
         });
@@ -182,6 +191,12 @@ fn stored(object: &Object) -> Object {
             let mut key = key.clone();
             key.expires_in = None;
             Object::SetupKey(key)
+        }
+        // Posture checks always read back, `[]` when none.
+        Object::Policy(policy) => {
+            let mut policy = policy.clone();
+            policy.source_posture_checks.get_or_insert_default();
+            Object::Policy(policy)
         }
         other => other.clone(),
     }
@@ -291,6 +306,15 @@ impl RemoteGateway for FakeGateway {
                     current.auto_groups.clone_from(&new.auto_groups);
                     current.revoked = new.revoked;
                 }
+                // Posture checks not owned: kept.
+                (Object::Policy(current), Object::Policy(new)) => {
+                    let checks = new
+                        .source_posture_checks
+                        .clone()
+                        .or_else(|| current.source_posture_checks.take());
+                    *current = new.clone();
+                    current.source_posture_checks = checks;
+                }
                 (current, new) => *current = stored(new),
             }
         }
@@ -339,6 +363,11 @@ impl RemoteGateway for FakeGateway {
     async fn peers(&self) -> Result<Vec<Named>, GatewayError> {
         self.check()?;
         Ok(self.peers.lock().unwrap().clone())
+    }
+
+    async fn posture_checks(&self) -> Result<Vec<Named>, GatewayError> {
+        self.check()?;
+        Ok(self.posture_checks.lock().unwrap().clone())
     }
 
     async fn account(&self) -> Result<(String, AccountSettings), GatewayError> {

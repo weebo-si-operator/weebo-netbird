@@ -102,6 +102,9 @@ weebo_kit_domain::reason_codes! {
         /// admission when the other one is a `NetbirdPolicy` on the same
         /// NetBird server.
         PolicyNameShared,
+        /// A `sourcePostureChecks` entry names no NetBird posture check (or,
+        /// renamed in NetBird, several). Retried.
+        PostureCheckNotFound,
         /// A referenced CR (`NetbirdGroup`, `NetbirdNetwork`, a `Secret`) is
         /// missing or not `Ready` yet, or bound to another instance.
         ReferenceNotReady,
