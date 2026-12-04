@@ -132,8 +132,10 @@ spec:
                         type: object
                       type: array
                     bidirectional:
-                      default: false
-                      description: Traffic allowed both ways.
+                      description: |-
+                        `true`: traffic allowed both ways (the NetBird dashboard's
+                        default); `false`: from the sources to the destinations only.
+                        Required, no default: every rule states its direction.
                       type: boolean
                     description:
                       default: ''
@@ -142,7 +144,9 @@ spec:
                     destinationResource:
                       description: |-
                         A resource of a `NetbirdNetwork` of this namespace as the
-                        destination.
+                        destination, instead of `destinations`. One resource (NetBird takes
+                        one per side); to target several, put them in a group with the
+                        network's `resources[].groups` and use `destinations`.
                       nullable: true
                       properties:
                         network:
@@ -228,7 +232,11 @@ spec:
                       - NetbirdSsh
                       type: string
                     sourceResource:
-                      description: A resource of a `NetbirdNetwork` of this namespace as the source.
+                      description: |-
+                        A resource of a `NetbirdNetwork` of this namespace as the source,
+                        instead of `sources`. One resource (NetBird takes one per side); to
+                        target several, put them in a group with the network's
+                        `resources[].groups` and use `sources`.
                       nullable: true
                       properties:
                         network:
@@ -268,14 +276,36 @@ spec:
                           rule: has(self.name) != has(self.external)
                       type: array
                   required:
+                  - bidirectional
                   - name
                   type: object
                   x-kubernetes-validations:
-                  - message: a rule takes sources or a sourceResource, exactly one
+                  - message: 'a rule takes sources or one sourceResource, exactly one: to target several resources, put them in a group (the network''s resources[].groups) and use sources'
                     rule: (has(self.sources) && size(self.sources) > 0) != has(self.sourceResource)
-                  - message: a rule takes destinations or a destinationResource, exactly one
+                  - message: 'a rule takes destinations or one destinationResource, exactly one: to target several resources, put them in a group (the network''s resources[].groups) and use destinations'
                     rule: (has(self.destinations) && size(self.destinations) > 0) != has(self.destinationResource)
                 minItems: 1
+                type: array
+              sourcePostureChecks:
+                description: |-
+                  The posture checks a source peer must pass for the rules to apply
+                  to it (NetBird version, OS, location…), by their NetBird names.
+                  Unset: the policy keeps whatever NetBird holds (set in the
+                  dashboard). Set, even to `[]`: owned, the list replaces NetBird's.
+                items:
+                  description: |-
+                    A NetBird posture check, by its NetBird name (unique there), as made in
+                    the dashboard or the API: resolved to its id on every reconcile.
+                  properties:
+                    external:
+                      description: The name of a posture check in NetBird.
+                      maxLength: 253
+                      minLength: 1
+                      type: string
+                  required:
+                  - external
+                  type: object
+                nullable: true
                 type: array
             required:
             - rules

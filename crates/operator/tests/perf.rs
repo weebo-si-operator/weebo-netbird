@@ -265,7 +265,7 @@ fn policy(name: &str) -> NetbirdPolicy {
     from(
         "NetbirdPolicy",
         name,
-        json!({"deletionPolicy": "Delete", "rules": [{"name": "ssh", "protocol": "Tcp",
+        json!({"deletionPolicy": "Delete", "rules": [{"name": "ssh", "bidirectional": false, "protocol": "Tcp",
             "ports": ["22"], "sources": [{"external": "All"}],
             "destinations": [{"external": "All"}]}]}),
     )

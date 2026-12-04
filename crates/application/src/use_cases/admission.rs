@@ -19,14 +19,28 @@ pub fn check_policy(spec: &NetbirdPolicySpec) -> Result<(), String> {
         if !names.insert(&rule.name) {
             return Err(format!("rule name {:?} is used twice", rule.name));
         }
-        validate::exactly_one(
-            ("sources", !rule.sources.is_empty()),
-            ("sourceResource", rule.source_resource.is_some()),
-        )?;
-        validate::exactly_one(
-            ("destinations", !rule.destinations.is_empty()),
-            ("destinationResource", rule.destination_resource.is_some()),
-        )?;
+        // One resource per side (NetBird's API): several go through a group.
+        for (groups, resource, side) in [
+            (&rule.sources, &rule.source_resource, "source"),
+            (
+                &rule.destinations,
+                &rule.destination_resource,
+                "destination",
+            ),
+        ] {
+            validate::exactly_one(
+                (&format!("{side}s"), !groups.is_empty()),
+                (&format!("{side}Resource"), resource.is_some()),
+            )
+            .map_err(|e| {
+                format!(
+                    "rule {:?}: {e}; a rule takes one {side}Resource: to target several \
+                     resources, put them in a group (the network's resources[].groups) and \
+                     use {side}s",
+                    rule.name
+                )
+            })?;
+        }
         let takes_ports = matches!(rule.protocol, RuleProtocol::Tcp | RuleProtocol::Udp);
         if !takes_ports && !(rule.ports.is_empty() && rule.port_ranges.is_empty()) {
             return Err(format!(
@@ -211,12 +225,20 @@ pub fn groups_of_network(spec: &NetbirdNetworkSpec) -> Vec<&GroupRef> {
 mod tests {
     use super::*;
 
-    fn policy(rule: serde_json::Value) -> NetbirdPolicySpec {
+    /// A policy of one rule, one way unless the rule says otherwise.
+    fn policy(mut rule: serde_json::Value) -> NetbirdPolicySpec {
+        if rule.get("bidirectional").is_none() {
+            rule["bidirectional"] = false.into();
+        }
         serde_json::from_value(serde_json::json!({ "rules": [rule] })).unwrap()
     }
 
     #[test]
     fn policy_rules() {
+        let missing_direction = serde_json::from_value::<NetbirdPolicySpec>(serde_json::json!({
+            "rules": [{"name": "x", "sources": [{"name": "a"}], "destinations": [{"name": "b"}]}]
+        }));
+        assert!(missing_direction.is_err(), "bidirectional is required");
         let ok = policy(
             serde_json::json!({"name": "ssh", "protocol": "Tcp", "ports": ["22"],
             "sources": [{"name": "a"}], "destinations": [{"external": "b"}]}),
@@ -227,6 +249,14 @@ mod tests {
         assert!(check_policy(&ports_on_all).is_err());
         let no_destination = policy(serde_json::json!({"name": "x", "sources": [{"name": "a"}]}));
         assert!(check_policy(&no_destination).is_err());
+        let both = policy(serde_json::json!({"name": "x", "sources": [{"name": "a"}],
+            "destinations": [{"name": "b"}],
+            "destinationResource": {"network": "n", "resource": "r"}}));
+        let e = check_policy(&both).unwrap_err();
+        assert!(
+            e.contains("are exclusive") && e.contains("resources[].groups"),
+            "{e}"
+        );
     }
 
     #[test]
@@ -256,7 +286,7 @@ mod tests {
 
     #[test]
     fn policy_rule_names_ports_and_ssh_groups() {
-        let rule = serde_json::json!({"name": "x", "protocol": "Tcp",
+        let rule = serde_json::json!({"name": "x", "protocol": "Tcp", "bidirectional": false,
             "sources": [{"name": "a"}], "destinations": [{"name": "b"}]});
         let twice: NetbirdPolicySpec = spec(serde_json::json!({"rules": [rule, rule]}));
         refused::<()>(check_policy(&twice), "used twice");

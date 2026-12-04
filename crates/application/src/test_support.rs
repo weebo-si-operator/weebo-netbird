@@ -47,6 +47,7 @@ pub struct FakeGateway {
     account: Mutex<AccountSettings>,
     dns_groups: Mutex<Vec<String>>,
     peers: Mutex<Vec<Named>>,
+    posture_checks: Mutex<Vec<Named>>,
 }
 
 impl Default for FakeGateway {
@@ -64,6 +65,7 @@ impl Default for FakeGateway {
             account: Mutex::default(),
             dns_groups: Mutex::default(),
             peers: Mutex::default(),
+            posture_checks: Mutex::default(),
         }
     }
 }
@@ -117,6 +119,13 @@ impl FakeGateway {
 
     pub fn add_peer(&self, id: &str, name: &str) {
         self.peers.lock().unwrap().push(Named {
+            id: id.into(),
+            name: name.into(),
+        });
+    }
+
+    pub fn add_posture_check(&self, id: &str, name: &str) {
+        self.posture_checks.lock().unwrap().push(Named {
             id: id.into(),
             name: name.into(),
         });
@@ -183,6 +192,12 @@ fn stored(object: &Object) -> Object {
             key.expires_in = None;
             Object::SetupKey(key)
         }
+        // Posture checks always read back, `[]` when none.
+        Object::Policy(policy) => {
+            let mut policy = policy.clone();
+            policy.source_posture_checks.get_or_insert_default();
+            Object::Policy(policy)
+        }
         other => other.clone(),
     }
 }
@@ -216,6 +231,18 @@ impl RemoteGateway for FakeGateway {
         // Creation order, as NetBird lists them.
         ids.sort_by_key(|id| id.parse::<u64>().unwrap_or(u64::MAX));
         Ok(ids)
+    }
+
+    async fn named(&self, kind: &Kind) -> Result<Vec<Named>, GatewayError> {
+        let ids = self.ids(kind).await?;
+        let objects = self.objects.lock().unwrap();
+        Ok(ids
+            .into_iter()
+            .filter_map(|id| {
+                let name = objects.get(&id)?.1.name()?.to_string();
+                Some(Named { id, name })
+            })
+            .collect())
     }
 
     async fn create(&self, kind: &Kind, object: &Object) -> Result<Created, GatewayError> {
@@ -279,6 +306,15 @@ impl RemoteGateway for FakeGateway {
                     current.auto_groups.clone_from(&new.auto_groups);
                     current.revoked = new.revoked;
                 }
+                // Posture checks not owned: kept.
+                (Object::Policy(current), Object::Policy(new)) => {
+                    let checks = new
+                        .source_posture_checks
+                        .clone()
+                        .or_else(|| current.source_posture_checks.take());
+                    *current = new.clone();
+                    current.source_posture_checks = checks;
+                }
                 (current, new) => *current = stored(new),
             }
         }
@@ -327,6 +363,11 @@ impl RemoteGateway for FakeGateway {
     async fn peers(&self) -> Result<Vec<Named>, GatewayError> {
         self.check()?;
         Ok(self.peers.lock().unwrap().clone())
+    }
+
+    async fn posture_checks(&self) -> Result<Vec<Named>, GatewayError> {
+        self.check()?;
+        Ok(self.posture_checks.lock().unwrap().clone())
     }
 
     async fn account(&self) -> Result<(String, AccountSettings), GatewayError> {
@@ -438,6 +479,8 @@ pub struct FakeCluster {
     /// `(namespace, network, policy, resource)`: a `NetbirdPolicy` naming
     /// a network resource.
     resource_users: Mutex<Vec<[String; 4]>>,
+    /// NetBird policy name → the `NetbirdPolicy`s giving it.
+    policy_names: Mutex<BTreeMap<String, Vec<String>>>,
 }
 
 impl Default for FakeCluster {
@@ -454,6 +497,7 @@ impl Default for FakeCluster {
             policies: Mutex::default(),
             claims: Mutex::default(),
             resource_users: Mutex::default(),
+            policy_names: Mutex::default(),
         }
     }
 }
@@ -533,6 +577,17 @@ impl FakeCluster {
     }
 
     /// The CR `owner` (`Kind/ns/name`) records `remote_id` of `kind`.
+    /// A `NetbirdPolicy` (`NetbirdPolicy/<namespace>/<name>`) naming its
+    /// NetBird policy `name`.
+    pub fn add_policy_name(&self, name: &str, cr: &str) {
+        self.policy_names
+            .lock()
+            .unwrap()
+            .entry(name.into())
+            .or_default()
+            .push(cr.into());
+    }
+
     pub fn add_claim(&self, kind: &str, remote_id: &str, owner: &str) {
         self.claims
             .lock()
@@ -619,6 +674,20 @@ impl ClusterReader for FakeCluster {
             .lock()
             .unwrap()
             .get(&(kind.to_string(), remote_id.to_string()))
+            .cloned()
+            .unwrap_or_default())
+    }
+
+    async fn policies_named(
+        &self,
+        name: &str,
+        _instance: &BoundInstance,
+    ) -> Result<Vec<String>, ClusterError> {
+        Ok(self
+            .policy_names
+            .lock()
+            .unwrap()
+            .get(name)
             .cloned()
             .unwrap_or_default())
     }

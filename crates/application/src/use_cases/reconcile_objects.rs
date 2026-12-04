@@ -3,6 +3,7 @@
 //! instance gate, the namespace policy (D7), group references (D4), then
 //! [`sync`].
 
+use api::common::PostureCheckRef;
 use api::nameserver_group::NetbirdNameserverGroup;
 use api::policy::{NetbirdPolicy, NetworkResourceRef, RuleAction, RuleProtocol};
 use api::route::NetbirdRoute;
@@ -18,6 +19,8 @@ use super::admission::{
     check_nameserver_group, check_policy, check_route, groups_of_policy, groups_of_route,
     peers_of_route,
 };
+use crate::ports::Named;
+
 use super::{
     Env, Groups, Outcome, Peers, Reconcile, cleanup_one, cluster_failure, enforce, instance_ready,
     invalid, namespace_of, outcome_of, policy_names, recorded_id, sync_own,
@@ -94,12 +97,45 @@ async fn desired_policy(
             authorized_groups,
         });
     }
+    let source_posture_checks = match &cr.spec.source_posture_checks {
+        Some(refs) => Some(posture_check_ids(env, refs).await?),
+        None => None,
+    };
     Ok(Policy {
         name: cr.remote_name(),
         description: cr.spec.description.clone(),
         enabled: cr.spec.enabled,
         rules,
+        source_posture_checks,
     })
+}
+
+/// Posture checks by their NetBird name (the list read once, not at all
+/// for none).
+async fn posture_check_ids(
+    env: &Env<'_>,
+    refs: &[PostureCheckRef],
+) -> Result<Vec<String>, Failure> {
+    if refs.is_empty() {
+        return Ok(Vec::new());
+    }
+    let remote = env.gateway.posture_checks().await?;
+    refs.iter()
+        .map(|r| {
+            let matching: Vec<&Named> = remote.iter().filter(|c| c.name == r.external).collect();
+            match matching.as_slice() {
+                [one] => Ok(one.id.clone()),
+                found => Err(Failure::new(
+                    ReasonCode::PostureCheckNotFound,
+                    format!(
+                        "NetBird has {} posture checks named {:?}, not one",
+                        found.len(),
+                        r.external
+                    ),
+                )),
+            }
+        })
+        .collect()
 }
 
 #[async_trait::async_trait]
@@ -112,6 +148,7 @@ impl Reconcile for NetbirdPolicy {
 
     async fn reconcile(&self, env: &Env<'_>) -> Outcome {
         let namespace = namespace_of(&self.metadata);
+        let name = self.remote_name();
         let result = async {
             check_policy(&self.spec).map_err(invalid)?;
             instance_ready(env).await?;
@@ -125,16 +162,38 @@ impl Reconcile for NetbirdPolicy {
             )
             .await?;
             let desired = desired_policy(self, env, namespace).await?;
-            sync_own(
+            let synced = sync_own(
                 env,
                 &Kind::Policy,
                 recorded_id(self.status.as_ref()),
                 &Object::Policy(desired),
             )
-            .await
+            .await?;
+            let others: Vec<String> = (env.gateway.named(&Kind::Policy).await?)
+                .into_iter()
+                .filter(|p| p.name == name && p.id != synced.id)
+                .map(|p| p.id)
+                .collect();
+            Ok((synced, others))
         }
         .await;
-        outcome_of(&Kind::Policy, &self.remote_name(), result)
+        match result {
+            Ok((synced, others)) => {
+                let outcome = outcome_of(&Kind::Policy, &name, Ok(synced));
+                if others.is_empty() {
+                    return outcome;
+                }
+                outcome.advisory(
+                    ReasonCode::PolicyNameShared,
+                    format!(
+                        "NetBird holds other policies named {name:?} ({}): rename one \
+                         (displayName), or import or delete the other",
+                        others.join(", ")
+                    ),
+                )
+            }
+            Err(f) => outcome_of(&Kind::Policy, &name, Err(f)),
+        }
     }
 
     async fn cleanup(&self, env: &Env<'_>) -> Result<Option<String>, Failure> {
@@ -367,7 +426,7 @@ mod tests {
         let cr = policy(
             "ssh",
             serde_json::json!({"rules": [{
-                "name": "ssh", "protocol": "Tcp", "ports": ["22"],
+                "name": "ssh", "bidirectional": false, "protocol": "Tcp", "ports": ["22"],
                 "sources": [{"external": "All"}],
                 "destinationResource": {"network": "home", "resource": "nas"}
             }]}),
@@ -434,6 +493,110 @@ mod tests {
         assert_eq!(
             other_kind.reconcile(&world.env()).await.reason(),
             ReasonCode::NamespaceNotAllowed
+        );
+    }
+
+    #[tokio::test]
+    async fn a_policy_sharing_its_name_stays_ready_with_an_advisory() {
+        let world = World::default();
+        world.gateway.seed(
+            Kind::Group,
+            Object::Group(domain::model::Group { name: "All".into() }),
+        );
+        let spec = serde_json::json!({"displayName": "ops", "rules": [{
+            "name": "r", "bidirectional": false,
+            "sources": [{"external": "All"}], "destinations": [{"external": "All"}]
+        }]});
+        let outcome = policy("p", spec.clone()).reconcile(&world.env()).await;
+        assert_eq!(outcome.reason(), ReasonCode::Reconciled);
+        assert!(outcome.advisories.is_empty(), "{:?}", outcome.advisories);
+        let own = outcome.remote_id.unwrap();
+
+        // A policy of that name made in the dashboard.
+        let Some(Object::Policy(made)) = world.gateway.object(&own) else {
+            panic!("no policy");
+        };
+        let other = world.gateway.seed(Kind::Policy, Object::Policy(made));
+        let mut cr = policy("p", spec);
+        cr.status = Some(api::status::Status {
+            remote_id: Some(own),
+            ..Default::default()
+        });
+        let outcome = cr.reconcile(&world.env()).await;
+        assert_eq!(outcome.reason(), ReasonCode::Reconciled);
+        assert_eq!(outcome.advisories.len(), 1);
+        assert_eq!(outcome.advisories[0].reason, ReasonCode::PolicyNameShared);
+        assert!(
+            outcome.advisories[0].message.contains(&other),
+            "{}",
+            outcome.advisories[0].message
+        );
+        assert!(outcome.write.is_none());
+    }
+
+    #[tokio::test]
+    async fn posture_checks_resolve_by_name_and_are_owned_only_when_set() {
+        let world = World::default();
+        world.gateway.seed(
+            Kind::Group,
+            Object::Group(domain::model::Group { name: "All".into() }),
+        );
+        world.gateway.add_posture_check("pc1", "min-version");
+        let spec = |checks: serde_json::Value| {
+            let mut spec = serde_json::json!({"rules": [{
+                "name": "r", "bidirectional": false,
+                "sources": [{"external": "All"}], "destinations": [{"external": "All"}]
+            }]});
+            if !checks.is_null() {
+                spec["sourcePostureChecks"] = checks;
+            }
+            spec
+        };
+        let outcome = policy("p", spec(serde_json::json!([{"external": "min-version"}])))
+            .reconcile(&world.env())
+            .await;
+        assert_eq!(
+            outcome.reason(),
+            ReasonCode::Reconciled,
+            "{:?}",
+            outcome.ready
+        );
+        let id = outcome.remote_id.unwrap();
+        let checks = || match world.gateway.object(&id) {
+            Some(Object::Policy(p)) => p.source_posture_checks,
+            _ => panic!("no policy"),
+        };
+        assert_eq!(checks(), Some(vec!["pc1".to_string()]));
+
+        let with_status = |spec| {
+            let mut cr = policy("p", spec);
+            cr.status = Some(api::status::Status {
+                remote_id: Some(id.clone()),
+                ..Default::default()
+            });
+            cr
+        };
+        // Unset: NetBird's kept, nothing written.
+        world.gateway.clear_writes();
+        let outcome = with_status(spec(serde_json::Value::Null))
+            .reconcile(&world.env())
+            .await;
+        assert_eq!(outcome.reason(), ReasonCode::Reconciled);
+        assert!(world.gateway.writes().is_empty());
+        // Set to none: removed.
+        let outcome = with_status(spec(serde_json::json!([])))
+            .reconcile(&world.env())
+            .await;
+        assert_eq!(outcome.drift.fields(), ["sourcePostureChecks"]);
+        assert_eq!(checks(), Some(vec![]));
+
+        let e = with_status(spec(serde_json::json!([{"external": "absent"}])))
+            .reconcile(&world.env())
+            .await;
+        assert_eq!(e.reason(), ReasonCode::PostureCheckNotFound);
+        assert!(
+            e.ready.unwrap_err().message.contains("\"absent\""),
+            "the message names it"
         );
     }
 

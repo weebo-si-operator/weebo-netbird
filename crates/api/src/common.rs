@@ -39,6 +39,16 @@ pub struct GroupRef {
     pub external: Option<String>,
 }
 
+/// A NetBird posture check, by its NetBird name (unique there), as made in
+/// the dashboard or the API: resolved to its id on every reconcile.
+#[derive(Serialize, Deserialize, Clone, Debug, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PostureCheckRef {
+    /// The name of a posture check in NetBird.
+    #[schemars(length(min = 1, max = 253))]
+    pub external: String,
+}
+
 impl GroupRef {
     pub fn named(name: impl Into<String>) -> Self {
         Self {

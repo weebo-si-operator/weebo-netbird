@@ -54,7 +54,7 @@ ideas behind the fields, start with [Concepts](/docs/concepts).`,
     NetbirdSetupKey: { ephemeral: true, autoGroups: [group("rift-ci")], secretTargets: [{ name: "rift-ci-netbird" }] },
     NetbirdPolicy: {
       rules: [
-        { name: "ssh", protocol: "Tcp", ports: ["22"], sources: [group("devs")], destinations: [group("servers")] },
+        { name: "ssh", bidirectional: false, protocol: "Tcp", ports: ["22"], sources: [group("devs")], destinations: [group("servers")] },
       ],
     },
     NetbirdNetwork: {
@@ -107,6 +107,8 @@ ideas behind the fields, start with [Concepts](/docs/concepts).`,
       PeerAmbiguous: "Rename one of the peers in NetBird",
       PeerChanged: "Check the new peer is the intended one, then annotate `netbird.weebo.io/allow-disruptive-update: \"true\"` (or rename the device)",
       CreateUnconfirmed: "Import the object the message names (`import-pending`) or delete it in NetBird; retried",
+      PolicyNameShared: "Rename one of the policies (`displayName`), or import or delete the other one",
+      PostureCheckNotFound: "Create the posture check in NetBird, or fix its name in `sourcePostureChecks`; retried",
       ReferenceNotReady: "Fix the referenced CR or Secret first; retried",
       DisruptiveUpdateRefused: "Annotate `netbird.weebo.io/allow-disruptive-update: \"true\"` to accept a new setup key",
       SecretTargetFailed: "Check RBAC or Vault access, and the target's namespace, name or path",

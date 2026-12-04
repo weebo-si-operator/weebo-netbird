@@ -316,7 +316,9 @@ async fn policies_send_rules_with_group_ids_and_keep_rule_ids() {
         policy.rules[0].destination_resource.as_ref().unwrap().id,
         "r1"
     );
+    assert_eq!(policy.source_posture_checks, Some(vec!["pc1".into()]));
     policy.rules[0].ports = vec!["2222".into()];
+    policy.source_posture_checks = None;
     gw.update(&Kind::Policy, "p1", &Object::Policy(policy))
         .await
         .unwrap();
@@ -328,8 +330,89 @@ async fn policies_send_rules_with_group_ids_and_keep_rule_ids() {
         body["rules"][0]["destinationResource"],
         json!({"id": "r1", "type": "host"})
     );
-    // Posture checks aren't the operator's in v0.1: kept as read.
+    // `sourcePostureChecks` unset: kept as read.
     assert_eq!(body["source_posture_checks"], json!(["pc1"]));
+}
+
+#[tokio::test]
+async fn posture_checks_are_listed_by_name_and_written_when_owned() {
+    let (server, gw) = gateway().await;
+    Mock::given(method("GET"))
+        .and(path("/api/posture-checks"))
+        .respond_with(ok(
+            json!([{"id": "pc1", "name": "min-version", "description": "",
+            "checks": {"nb_version_check": {"min_version": "0.25.0"}}}]),
+        ))
+        .mount(&server)
+        .await;
+    let listed = gw.posture_checks().await.unwrap();
+    assert_eq!(
+        (listed[0].id.as_str(), listed[0].name.as_str()),
+        ("pc1", "min-version")
+    );
+
+    Mock::given(method("POST"))
+        .and(path("/api/policies"))
+        .and(body_partial_json(json!({"source_posture_checks": ["pc1"]})))
+        .respond_with(ok(json!({"id": "p1"})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let policy = Policy {
+        name: "ops".into(),
+        description: String::new(),
+        enabled: true,
+        rules: vec![],
+        source_posture_checks: Some(vec!["pc1".into()]),
+    };
+    gw.create(&Kind::Policy, &Object::Policy(policy.clone()))
+        .await
+        .unwrap();
+
+    // Owned and empty: NetBird's list replaced by none.
+    Mock::given(method("GET"))
+        .and(path("/api/policies/p1"))
+        .respond_with(ok(
+            json!({"id": "p1", "name": "ops", "description": "", "enabled": true,
+            "source_posture_checks": ["pc1"], "rules": []}),
+        ))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api/policies/p1"))
+        .respond_with(ok(json!({})))
+        .mount(&server)
+        .await;
+    let none = Policy {
+        source_posture_checks: Some(vec![]),
+        ..policy
+    };
+    gw.update(&Kind::Policy, "p1", &Object::Policy(none))
+        .await
+        .unwrap();
+    assert_eq!(
+        sent(&server, "PUT").await["source_posture_checks"],
+        json!([])
+    );
+}
+
+#[tokio::test]
+async fn policies_are_listed_by_name() {
+    let (server, gw) = gateway().await;
+    Mock::given(method("GET"))
+        .and(path("/api/policies"))
+        .respond_with(ok(json!([
+            {"id": "p1", "name": "ops", "enabled": true, "rules": []},
+            {"id": "p2", "name": "ops", "enabled": false, "rules": []},
+        ])))
+        .mount(&server)
+        .await;
+    let named = gw.named(&Kind::Policy).await.unwrap();
+    let ids: Vec<(&str, &str)> = named
+        .iter()
+        .map(|n| (n.id.as_str(), n.name.as_str()))
+        .collect();
+    assert_eq!(ids, [("p1", "ops"), ("p2", "ops")]);
 }
 
 #[tokio::test]

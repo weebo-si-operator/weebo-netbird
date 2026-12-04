@@ -471,6 +471,7 @@ mod tests {
                 description: String::new(),
                 enabled: true,
                 rules: Vec::new(),
+                source_posture_checks: None,
             }),
         );
         cr.reconcile(&world.env()).await;
@@ -500,6 +501,7 @@ mod tests {
                     }),
                     authorized_groups: Default::default(),
                 }],
+                source_posture_checks: None,
             }),
         );
         cr.spec.resources.pop();

@@ -83,6 +83,7 @@ spec:
   deletionPolicy: Orphan      # while migrating: a mistake removes the CR, not the policy
   rules:
     - name: rift-ci-s3
+      bidirectional: false
       protocol: Tcp
       ports: ["9000"]
       sources: [{ name: rift-ci }]

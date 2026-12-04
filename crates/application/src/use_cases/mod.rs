@@ -467,18 +467,10 @@ async fn lost_create(env: &Env<'_>, kind: &Kind, object: &Object, err: GatewayEr
     let (Some(name), Some(crd)) = (object.name(), crd_of(kind)) else {
         return err.into();
     };
-    // shortcut: reads every object of the kind, one call each (a rare
-    // path); give the gateway a list with names if kinds grow large.
-    let Ok(ids) = env.gateway.ids(kind).await else {
+    let Ok(listed) = env.gateway.named(kind).await else {
         return err.into();
     };
-    for id in ids {
-        let Ok(Some(found)) = env.gateway.read(kind, &id).await else {
-            continue;
-        };
-        if found.name() != Some(name) {
-            continue;
-        }
+    for Named { id, .. } in listed.into_iter().filter(|o| o.name == name) {
         let unclaimed = env
             .cluster
             .claimants(crd, &id, env.instance)
@@ -782,6 +774,7 @@ mod tests {
             description: String::new(),
             enabled: true,
             rules: vec![],
+            source_posture_checks: None,
         });
         let world = World::default();
         world.gateway.lose_answers(true);

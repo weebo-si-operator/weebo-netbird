@@ -2,7 +2,7 @@
 //! resolution and cluster reads against a real `kube-apiserver` (envtest):
 //! one `NetbirdAccountSettings` per instance, a setup key's Vault targets
 //! held to the instance's path rules, an instance that can't be resolved
-//! left to the reconcile.
+//! left to the reconcile, one `NetbirdPolicy` per NetBird name and server.
 
 #![expect(
     clippy::unwrap_used,
@@ -105,7 +105,7 @@ async fn the_webhook_reads_the_cluster() {
         policies: reader.clone(),
         instances: Some(instances),
         cluster: Some(reader),
-        client: Some(client),
+        client: Some(client.clone()),
     };
     // The router builds on the same state.
     let _router = webhook::router(
@@ -169,6 +169,61 @@ async fn the_webhook_reads_the_cluster() {
             .allowed
     );
     assert!(admit(&state, key(None, "netbird/other-ns/k")).await.allowed);
+
+    // One NetbirdPolicy per NetBird name and server: "plain" and "vault"
+    // reach the same server, "elsewhere" another one.
+    let instances: Api<api::Instance> = Api::all(client.clone());
+    instances
+        .create(
+            &PostParams::default(),
+            &serde_json::from_value(json!({
+                "apiVersion": "netbird.weebo.io/v1alpha1", "kind": "NetbirdInstance",
+                "metadata": {"name": "elsewhere"},
+                "spec": {"url": "http://127.0.0.2:9",
+                         "tokenSecretRef": {"namespace": "default", "name": "t", "key": "t"}},
+            }))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let policy_spec = |instance: &str| {
+        json!({"instanceRef": {"name": instance}, "displayName": "shared", "rules": [{
+            "name": "r", "bidirectional": false,
+            "sources": [{"external": "All"}], "destinations": [{"external": "All"}]}]})
+    };
+    let policies: Api<api::NetbirdPolicy> = Api::namespaced(client.clone(), "default");
+    policies
+        .create(
+            &PostParams::default(),
+            &serde_json::from_value(json!({
+                "apiVersion": "netbird.weebo.io/v1alpha1", "kind": "NetbirdPolicy",
+                "metadata": {"name": "first", "namespace": "default"},
+                "spec": policy_spec("plain"),
+            }))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let policy = |name: &str, instance: &str| {
+        review(
+            "NetbirdPolicy",
+            Some("default"),
+            name,
+            policy_spec(instance),
+        )
+    };
+    let response = admit(&state, policy("second", "vault")).await;
+    assert_eq!(denied(&response), "PolicyNameShared");
+    assert!(
+        response
+            .result
+            .message
+            .contains("NetbirdPolicy/default/first"),
+        "{}",
+        response.result.message
+    );
+    assert!(admit(&state, policy("first", "plain")).await.allowed);
+    assert!(admit(&state, policy("second", "elsewhere")).await.allowed);
 
     // A kind the webhook doesn't know fails closed.
     let unknown = review("NetbirdUser", Some("vpn"), "u", json!({}));

@@ -102,6 +102,16 @@ weebo_kit_domain::reason_codes! {
         /// (`import-pending`) or delete it, else the next pass creates
         /// another.
         CreateUnconfirmed,
+        /// NetBird holds another policy with this policy's name (names
+        /// aren't unique there: a policy made in the dashboard, or by
+        /// another CR on the same server). Advisory: `Ready` stays `True`
+        /// and the CR keeps syncing its own policy, by id. Refused at
+        /// admission when the other one is a `NetbirdPolicy` on the same
+        /// NetBird server.
+        PolicyNameShared,
+        /// A `sourcePostureChecks` entry names no NetBird posture check (or,
+        /// renamed in NetBird, several). Retried.
+        PostureCheckNotFound,
         /// A referenced CR (`NetbirdGroup`, `NetbirdNetwork`, a `Secret`) is
         /// missing or not `Ready` yet, or bound to another instance.
         ReferenceNotReady,
@@ -189,6 +199,7 @@ impl ReasonCode {
             ReasonCode::Reconciled
             | ReasonCode::TokenExpiringSoon
             | ReasonCode::SetupKeyUnusable
+            | ReasonCode::PolicyNameShared
             | ReasonCode::TokenRotationRefused
             | ReasonCode::InsecureConnection
             | ReasonCode::Created
@@ -221,6 +232,7 @@ mod tests {
             ReasonCode::Reconciled,
             ReasonCode::TokenExpiringSoon,
             ReasonCode::SetupKeyUnusable,
+            ReasonCode::PolicyNameShared,
             ReasonCode::TokenRotationRefused,
             ReasonCode::InsecureConnection,
             ReasonCode::Created,

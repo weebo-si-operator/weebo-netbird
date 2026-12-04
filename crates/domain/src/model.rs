@@ -217,6 +217,8 @@ pub struct Policy {
     pub description: String,
     pub enabled: bool,
     pub rules: Vec<PolicyRule>,
+    /// Posture check ids. `None`: not owned, NetBird's kept as they are.
+    pub source_posture_checks: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -346,6 +348,12 @@ pub fn drift(desired: &Object, remote: &Object) -> Drift {
             d.note("description", a.description != b.description);
             d.note("enabled", a.enabled != b.enabled);
             d.note("rules", !same_rules(&a.rules, &b.rules));
+            d.note(
+                "sourcePostureChecks",
+                a.source_posture_checks.as_ref().is_some_and(|want| {
+                    !same_set(want, b.source_posture_checks.as_deref().unwrap_or_default())
+                }),
+            );
         }
         (Object::Route(a), Object::Route(b)) => {
             d.note("description", a.description != b.description);
@@ -718,6 +726,7 @@ mod tests {
             description: String::new(),
             enabled: true,
             rules: vec![rule("b"), rule("a")],
+            source_posture_checks: None,
         });
         let mut reordered = rule("a");
         reordered.sources.reverse();
@@ -726,6 +735,7 @@ mod tests {
             description: String::new(),
             enabled: true,
             rules: vec![reordered, rule("b")],
+            source_posture_checks: None,
         });
         assert!(drift(&desired, &remote).is_empty());
         let mut changed = rule("b");
@@ -735,8 +745,33 @@ mod tests {
             description: String::new(),
             enabled: true,
             rules: vec![rule("a"), changed],
+            source_posture_checks: None,
         });
         assert_eq!(drift(&desired, &remote).fields(), ["rules"]);
+    }
+
+    #[test]
+    fn posture_checks_are_compared_only_when_owned() {
+        let policy = |checks: Option<&[&str]>| {
+            Object::Policy(Policy {
+                name: "p".into(),
+                description: String::new(),
+                enabled: true,
+                rules: vec![rule("a")],
+                source_posture_checks: checks.map(|c| c.iter().map(|s| s.to_string()).collect()),
+            })
+        };
+        let remote = policy(Some(&["pc1", "pc2"]));
+        assert!(drift(&policy(None), &remote).is_empty());
+        assert!(drift(&policy(Some(&["pc2", "pc1"])), &remote).is_empty());
+        assert_eq!(
+            drift(&policy(Some(&[])), &remote).fields(),
+            ["sourcePostureChecks"]
+        );
+        assert_eq!(
+            drift(&policy(Some(&["pc1"])), &policy(Some(&[]))).fields(),
+            ["sourcePostureChecks"]
+        );
     }
 
     fn route() -> Route {

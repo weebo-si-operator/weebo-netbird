@@ -433,7 +433,7 @@ async fn kube_adapters_read_instances_secrets_and_claims() {
         serde_json::json!({
             "apiVersion": "netbird.weebo.io/v1alpha1", "kind": "NetbirdPolicy",
             "metadata": {"name": "db-access", "namespace": NS},
-            "spec": {"rules": [{"name": "r", "sources": [{"name": "devs"}],
+            "spec": {"rules": [{"name": "r", "bidirectional": false, "sources": [{"name": "devs"}],
                 "destinationResource": {"network": "home", "resource": "db"}}]}
         }),
     )

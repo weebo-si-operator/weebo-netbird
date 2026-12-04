@@ -27,7 +27,7 @@ generic `NetbirdObject` replaced by the v0.1 kinds.
 | `NetbirdAccountSettings` | cluster | one per instance, oldest wins (`AccountSettingsConflict`); DNS disabled-management groups; no delete |
 | `NetbirdIdentityProvider` | cluster | OIDC IdP; secret from a Secret, tracked by SHA-256 (`clientSecretHash`) |
 | `NetbirdSetupKey` | namespaced | `secretTargets` (Kubernetes/Vault, per-target `key`, default `NB_SETUP_KEY`), rotation by nonce, D26 re-issue on lost target, D27 prefix check |
-| `NetbirdPolicy` | namespaced | rules, groups or network resources as source/destination, ports, SSH |
+| `NetbirdPolicy` | namespaced | rules (`bidirectional` required), groups or one network resource per side, ports, SSH; `sourcePostureChecks` by NetBird name (absent: NetBird's kept); a NetBird name shared with another policy: advisory `PolicyNameShared`, refused by the webhook against another `NetbirdPolicy` on the same server |
 | `NetbirdRoute` | namespaced | network or domains, peer or peer groups |
 | `NetbirdNameserverGroup` | namespaced | 1–3 nameservers, primary or domains |
 | `NetbirdNetwork` | namespaced | network + resources + routers, matched by name (router `name` required since 0.1.3); parts recorded in the status as soon as created or deleted |
@@ -166,7 +166,8 @@ D27 masked prefix, rate-limit answer, each kind's CRUD.
   `DisruptiveUpdateRefused`, `SecretTargetFailed`,
   `SetupKeyValueMismatch`, `SetupKeyRotated`, `SetupKeyUnusable`, `TokenRotated`,
   `InstanceNotReady`, `TokenRotationRefused`, `InsecureConnection`, `PeerChanged`,
-  `CreateUnconfirmed`, `ResourceInUse`.
+  `CreateUnconfirmed`, `ResourceInUse`, `PolicyNameShared`,
+  `PostureCheckNotFound`.
 - Network resources a policy names (NetBird 0.84.1 deletes them anyway and
   leaves the rule naming a gone id, `docs/spike.md`): the reconcile reads
   NetBird's policies before deleting a removed resource, and the finalizer
@@ -203,7 +204,21 @@ D27 masked prefix, rate-limit answer, each kind's CRUD.
   keys (their own create path), are not covered.
 - Per-target `key` on setup-key targets: a wrapper around the kit's
   `SecretTarget` (it has no key field).
-- `sourcePostureChecks` not in v0.1 (remote ones kept on write).
+- `sourcePostureChecks`: `[{external: <NetBird name>}]` until
+  `NetbirdPostureCheck` (v0.2) adds `{name}`; resolved through
+  `GET /api/posture-checks` (`PostureCheckNotFound`). Owned only when the
+  field is present (even `[]`). No D7 dimension: a posture check only
+  narrows which source peers a rule admits, it never puts anything into a
+  group.
+- Policy names: NetBird doesn't keep them unique. The reconcile lists
+  NetBird's policies after its sync (`RemoteGateway::named`) and raises
+  `PolicyNameShared` (advisory) for another of the same name; the webhook
+  refuses a second `NetbirdPolicy` of that name on the same server
+  (`ClusterReader::policies_named`, instances resolved, servers compared
+  by `server_key`). Two CRs created at once both pass the webhook (the
+  advisory catches it).
+- `bidirectional` of a policy rule is required (v0.1.3, breaking): the
+  dashboard defaults to `true`, the CRD defaulted to `false`.
 - Q1: `server.auth.owner` can't replace `/api/setup`. Q2: `429` without
   `Retry-After`; IdP secret never read back.
 

@@ -210,6 +210,7 @@ async fn terraform_objects_are_imported_and_reconciled_without_a_write() {
                     }),
                     authorized_groups: Default::default(),
                 }],
+                source_posture_checks: None,
             }),
         )
         .await
@@ -374,7 +375,7 @@ async fn terraform_objects_are_imported_and_reconciled_without_a_write() {
             &policy,
             serde_json::json!({
                 "displayName": n("ssh"),
-                "rules": [{"name": "ssh", "protocol": "Tcp", "ports": ["22"], "sources": devs_ref,
+                "rules": [{"name": "ssh", "bidirectional": false, "protocol": "Tcp", "ports": ["22"], "sources": devs_ref,
                            "destinationResource": {"network": "home", "resource": n("nas")}}],
             }),
         ),

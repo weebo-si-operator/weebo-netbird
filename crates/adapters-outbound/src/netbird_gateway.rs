@@ -23,6 +23,14 @@ struct WithId {
     id: Option<String>,
 }
 
+/// An object of a list, by id and name.
+#[derive(serde::Deserialize)]
+struct Listed {
+    id: Option<String>,
+    #[serde(default)]
+    name: String,
+}
+
 pub struct NetbirdGateway {
     client: Client,
 }
@@ -161,6 +169,7 @@ fn rules(desired: &[PolicyRule], current: &[m::PolicyRule]) -> Vec<m::PolicyRule
 
 fn policy_of(p: m::Policy) -> Policy {
     Policy {
+        source_posture_checks: Some(p.source_posture_checks.0),
         name: p.name,
         description: p.description,
         enabled: p.enabled,
@@ -494,6 +503,14 @@ impl RemoteGateway for NetbirdGateway {
         Ok(listed.into_iter().filter_map(|o| o.id).collect())
     }
 
+    async fn named(&self, kind: &Kind) -> Result<Vec<Named>, GatewayError> {
+        let listed: Vec<Listed> = self.get(&path(kind)).await?;
+        Ok(listed
+            .into_iter()
+            .filter_map(|o| o.id.map(|id| Named { id, name: o.name }))
+            .collect())
+    }
+
     async fn create(&self, kind: &Kind, object: &Object) -> Result<Created, GatewayError> {
         let at = path(kind);
         let what = at.join("/");
@@ -548,6 +565,10 @@ impl RemoteGateway for NetbirdGateway {
                     description: p.description.clone(),
                     enabled: p.enabled,
                     rules: rules(&p.rules, &[]),
+                    source_posture_checks: ids(p
+                        .source_posture_checks
+                        .as_deref()
+                        .unwrap_or_default()),
                     ..Default::default()
                 };
                 Created {
@@ -632,6 +653,10 @@ impl RemoteGateway for NetbirdGateway {
                 current.description.clone_from(&p.description);
                 current.enabled = p.enabled;
                 current.rules = rules(&p.rules, &current.rules);
+                // Not owned: sent back as read (D9).
+                if let Some(checks) = &p.source_posture_checks {
+                    current.source_posture_checks = ids(checks);
+                }
                 self.put(&at, &current).await
             }
             Object::Route(r) => {
@@ -700,6 +725,14 @@ impl RemoteGateway for NetbirdGateway {
                 id: p.id,
                 name: p.name,
             })
+            .collect())
+    }
+
+    async fn posture_checks(&self) -> Result<Vec<Named>, GatewayError> {
+        let listed: Vec<Listed> = self.get(&["posture-checks"]).await?;
+        Ok(listed
+            .into_iter()
+            .filter_map(|o| o.id.map(|id| Named { id, name: o.name }))
             .collect())
     }
 

@@ -2,7 +2,7 @@ use kube::{CustomResource, ResourceExt};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::common::{DeletionPolicy, GroupRef, InstanceRef, yes};
+use crate::common::{DeletionPolicy, GroupRef, InstanceRef, PostureCheckRef, yes};
 use crate::status::Status;
 
 /// A NetBird access-control policy, its rules embedded (NetBird has no
@@ -35,6 +35,12 @@ pub struct NetbirdPolicySpec {
     /// The policy's rules. The whole list is owned, matched by `name`.
     #[schemars(length(min = 1))]
     pub rules: Vec<PolicyRule>,
+    /// The posture checks a source peer must pass for the rules to apply
+    /// to it (NetBird version, OS, location…), by their NetBird names.
+    /// Unset: the policy keeps whatever NetBird holds (set in the
+    /// dashboard). Set, even to `[]`: owned, the list replaces NetBird's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_posture_checks: Option<Vec<PostureCheckRef>>,
     #[serde(default)]
     pub deletion_policy: DeletionPolicy,
 }
@@ -43,9 +49,9 @@ pub struct NetbirdPolicySpec {
 #[serde(rename_all = "camelCase")]
 #[schemars(extend("x-kubernetes-validations" = [
     {"rule": "(has(self.sources) && size(self.sources) > 0) != has(self.sourceResource)",
-     "message": "a rule takes sources or a sourceResource, exactly one"},
+     "message": "a rule takes sources or one sourceResource, exactly one: to target several resources, put them in a group (the network's resources[].groups) and use sources"},
     {"rule": "(has(self.destinations) && size(self.destinations) > 0) != has(self.destinationResource)",
-     "message": "a rule takes destinations or a destinationResource, exactly one"}
+     "message": "a rule takes destinations or one destinationResource, exactly one: to target several resources, put them in a group (the network's resources[].groups) and use destinations"}
 ]))]
 pub struct PolicyRule {
     /// Unique in the policy: rules are matched by name.
@@ -60,8 +66,9 @@ pub struct PolicyRule {
     /// `Accept` (default) or `Drop` the matching traffic.
     #[serde(default)]
     pub action: RuleAction,
-    /// Traffic allowed both ways.
-    #[serde(default)]
+    /// `true`: traffic allowed both ways (the NetBird dashboard's
+    /// default); `false`: from the sources to the destinations only.
+    /// Required, no default: every rule states its direction.
     pub bidirectional: bool,
     /// The protocol the rule matches: `All` (default), `Tcp`, `Udp`,
     /// `Icmp`, or `NetbirdSsh` (SSH access through the remote server).
@@ -79,11 +86,16 @@ pub struct PolicyRule {
     /// The groups the traffic goes to.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub destinations: Vec<GroupRef>,
-    /// A resource of a `NetbirdNetwork` of this namespace as the source.
+    /// A resource of a `NetbirdNetwork` of this namespace as the source,
+    /// instead of `sources`. One resource (NetBird takes one per side); to
+    /// target several, put them in a group with the network's
+    /// `resources[].groups` and use `sources`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_resource: Option<NetworkResourceRef>,
     /// A resource of a `NetbirdNetwork` of this namespace as the
-    /// destination.
+    /// destination, instead of `destinations`. One resource (NetBird takes
+    /// one per side); to target several, put them in a group with the
+    /// network's `resources[].groups` and use `destinations`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub destination_resource: Option<NetworkResourceRef>,
     /// `NetbirdSsh`: the groups whose users may log in, and as which local
@@ -155,7 +167,7 @@ mod tests {
     fn the_rfc_example_parses() {
         let spec: NetbirdPolicySpec = serde_json::from_value(serde_json::json!({
             "displayName": "Rift CI to S3",
-            "rules": [{"name": "rift-ci-s3", "protocol": "Tcp", "ports": ["9000"],
+            "rules": [{"name": "rift-ci-s3", "protocol": "Tcp", "ports": ["9000"], "bidirectional": false,
                        "sources": [{"name": "rift-ci"}], "destinations": [{"name": "rift-s3"}]}],
         }))
         .unwrap();
