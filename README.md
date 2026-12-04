@@ -17,8 +17,12 @@ Kubernetes operator managing the inside of a self-hosted NetBird as CRDs, built 
 | `NetbirdNameserverGroup`  | Namespaced | A nameserver group |
 | `NetbirdNetwork`          | Namespaced | A network with its resources and routers |
 
-Docs site: `docs/` (`task docs`). State of the project: `HANDOFF.md`.
-Spike findings on NetBird 0.84.1: `docs/spike.md`.
+Supports NetBird **0.84.x**. Releases (images, chart, signed CRDs):
+GitHub Releases; install, operations, monitoring, backup and migration
+from Terraform: the docs site in `docs/` (`task docs`, published by
+`docs-pages.yml`). One commented manifest per kind: `deploy/examples/`.
+State of the project: `HANDOFF.md`. Spike findings on NetBird 0.84.1:
+`docs/spike.md`.
 
 ## Layout
 
@@ -47,9 +51,12 @@ task lint        # fmt --check, clippy -D warnings, actionlint, hadolint
 task lint:helm   # helm lint + the kit's smoke renders
 task test        # unit + contract tests
 task test:all    # + contract (wiremock) and envtest integration tests
-task test:live-netbird  # the gateway against netbird-server 0.84.1 in podman
-task docs        # the docs site (docs/)
-task coverage    # cargo llvm-cov, fails under 85%
+task test:live-netbird  # the gateway, the importer and the controllers against netbird-server 0.84.1 in podman
+task e2e         # kind: images, cert-manager, a disposable NetBird, the chart, golden path, denials, failover, deletion
+task e2e:examples  # deploy/examples/ against the CRDs (schema and CEL), server-side dry-run
+task perf        # the resource budget (weebo-kit-perf), report in target/perf/
+task docs        # the docs site (docs/); docs:build for the production build
+task coverage    # cargo llvm-cov, live suites included, fails under 90%
 task audit       # cargo-deny + trivy + trivy config
 task kit:sync TAG=vX.Y.Z  # move to another kit release (crates, tasks, CI, chart, cog.toml)
 ```

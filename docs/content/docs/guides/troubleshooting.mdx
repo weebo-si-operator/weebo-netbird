@@ -65,6 +65,7 @@ instance isn't `Ready`: fix the instance first, the rest follows.
 | `PostureCheckNotFound` | A `sourcePostureChecks` entry names no NetBird posture check (or several): create it in NetBird or fix the name; retried |
 | `GroupInUse` | Deleting a group something still uses: remove the user (route, policy, setup key…); retried |
 | `ResourceInUse` | Removing a network resource (or deleting its network) while a NetBird policy names it as `sourceResource`/`destinationResource`: NetBird would delete it and leave the rule pointing at nothing. The webhook refuses the `NetbirdNetwork` update naming the `NetbirdPolicy`; the reconcile and the finalizer keep the resource and retry. Remove it from the policy first |
+| `KubernetesApiError` | A Kubernetes API call of the operator itself failed (reading a CR or a Secret, patching a status, the finalizer): retried. Persisting: check the operator's RBAC (`kubectl auth can-i --as=system:serviceaccount:<ns>:<sa> …`) and the API server |
 | `InvalidSpec` | The spec can't be applied (a bad CIDR, ports with protocol `All`…): fix the spec |
 
 ## Setup keys
@@ -75,6 +76,12 @@ instance isn't `Ready`: fix the instance first, the rest follows.
 | `SecretTargetFailed` | A target couldn't be written: a Secret another owner holds, a Vault path outside `<pathPrefix>/<namespace>/`, Vault unreachable or its policy too narrow |
 | `SetupKeyValueMismatch` | A target holds a value that isn't this key (swapped paths, wrong id at import). Nothing is rotated on its own: fix the target, or set a new `netbird.weebo.io/rotate-secret` nonce to issue a new key |
 | `SetupKeyUnusable` (advisory) | NetBird reports the key `expired` or `overused` (a one-off key already used): it still matches the spec but enrols nothing | Annotate `netbird.weebo.io/rotate-secret` with a new value, or raise `expiresIn`/`usageLimit` |
+
+## The watch scope
+
+| Reason | What to do |
+| --- | --- |
+| `LeavesWatchScope` | With `watch.labelSelector`, an update would take a CR that still carries the finalizer out of the operator's selector, so nothing would ever clean it up: refused at admission. Delete the CR first, or set `netbird.weebo.io/force-orphan: "true"` to release it, then relabel it |
 
 ## The webhook is down
 
@@ -119,8 +126,8 @@ kubectl -n weebo-netbird logs <leader-pod> --tail=200
 
 ## A CR won't delete
 
-A CR in `Terminating` waits for its finalizer to delete the NetBird
-object; its Events (action `Cleanup`) say why it fails. Fix the cause, or,
+A CR in `Terminating` waits for its finalizer (`netbird.weebo.io/finalizer`)
+to delete the NetBird object; its Events (action `Cleanup`) say why it fails. Fix the cause, or,
 if the object is already gone or must stay, release it without cleanup:
 
 ```bash

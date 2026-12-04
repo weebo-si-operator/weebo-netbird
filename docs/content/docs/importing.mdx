@@ -35,6 +35,7 @@ spec:
   autoGroups: [{name: rift-ci}]
   secretTargets:
     - backend: vault
+      name: vpn               # identifies the target in the CR's status
       path: risym/vpn
       key: NETBIRD_SETUP_KEY
 ```

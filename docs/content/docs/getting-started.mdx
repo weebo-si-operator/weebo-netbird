@@ -39,6 +39,7 @@ apiVersion: netbird.weebo.io/v1alpha1
 kind: NetbirdGroup
 metadata:
   name: rift-ci
+spec: {}
 ---
 apiVersion: netbird.weebo.io/v1alpha1
 kind: NetbirdSetupKey
@@ -51,3 +52,10 @@ spec:
 ```
 
 The key lands in the Secret `rift/rift-ci`, under `NB_SETUP_KEY`.
+
+## Next
+
+`deploy/examples/` in the repository holds one commented manifest per
+kind (each checked against the CRDs by `task e2e:examples`); the
+[guides](/docs/guides/install) cover installing for real, operating and
+monitoring the operator.

@@ -70,6 +70,13 @@ to a key in place (type, ephemeral, expiry, usage limit, un-revoking),
 which needs `netbird.weebo.io/allow-disruptive-update: "true"`. Each pass
 also checks every target still starts with the key's 5 visible characters.
 
+Where a value was written is recorded in `status.writtenTargets`: a target
+removed from `secretTargets` has its value deleted there (only this CR's
+own key: other keys of the Secret or Vault path stay), and deleting the CR
+cleans every recorded target. A key NetBird reports `expired` or
+`overused` stays `Ready` but gets the advisory `SetupKeyUnusable`: rotate
+it (`rotate-secret`) or raise `expiresIn`/`usageLimit`.
+
 ## Drift
 
 Every reconcile reads the remote object back and writes only the fields
