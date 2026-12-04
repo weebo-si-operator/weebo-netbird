@@ -49,9 +49,9 @@ pub struct NetbirdPolicySpec {
 #[serde(rename_all = "camelCase")]
 #[schemars(extend("x-kubernetes-validations" = [
     {"rule": "(has(self.sources) && size(self.sources) > 0) != has(self.sourceResource)",
-     "message": "a rule takes sources or a sourceResource, exactly one"},
+     "message": "a rule takes sources or one sourceResource, exactly one: to target several resources, put them in a group (the network's resources[].groups) and use sources"},
     {"rule": "(has(self.destinations) && size(self.destinations) > 0) != has(self.destinationResource)",
-     "message": "a rule takes destinations or a destinationResource, exactly one"}
+     "message": "a rule takes destinations or one destinationResource, exactly one: to target several resources, put them in a group (the network's resources[].groups) and use destinations"}
 ]))]
 pub struct PolicyRule {
     /// Unique in the policy: rules are matched by name.
@@ -85,11 +85,16 @@ pub struct PolicyRule {
     /// The groups the traffic goes to.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub destinations: Vec<GroupRef>,
-    /// A resource of a `NetbirdNetwork` of this namespace as the source.
+    /// A resource of a `NetbirdNetwork` of this namespace as the source,
+    /// instead of `sources`. One resource (NetBird takes one per side); to
+    /// target several, put them in a group with the network's
+    /// `resources[].groups` and use `sources`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_resource: Option<NetworkResourceRef>,
     /// A resource of a `NetbirdNetwork` of this namespace as the
-    /// destination.
+    /// destination, instead of `destinations`. One resource (NetBird takes
+    /// one per side); to target several, put them in a group with the
+    /// network's `resources[].groups` and use `destinations`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub destination_resource: Option<NetworkResourceRef>,
     /// `NetbirdSsh`: the groups whose users may log in, and as which local

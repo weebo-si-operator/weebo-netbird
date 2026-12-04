@@ -135,7 +135,7 @@
             "type": "string"
           },
           "destinationResource": {
-            "description": "A resource of a `NetbirdNetwork` of this namespace as the\ndestination.",
+            "description": "A resource of a `NetbirdNetwork` of this namespace as the\ndestination, instead of `destinations`. One resource (NetBird takes\none per side); to target several, put them in a group with the\nnetwork's `resources[].groups` and use `destinations`.",
             "nullable": true,
             "properties": {
               "network": {
@@ -240,7 +240,7 @@
             "type": "string"
           },
           "sourceResource": {
-            "description": "A resource of a `NetbirdNetwork` of this namespace as the source.",
+            "description": "A resource of a `NetbirdNetwork` of this namespace as the source,\ninstead of `sources`. One resource (NetBird takes one per side); to\ntarget several, put them in a group with the network's\n`resources[].groups` and use `sources`.",
             "nullable": true,
             "properties": {
               "network": {
@@ -295,11 +295,11 @@
         "type": "object",
         "x-kubernetes-validations": [
           {
-            "message": "a rule takes sources or a sourceResource, exactly one",
+            "message": "a rule takes sources or one sourceResource, exactly one: to target several resources, put them in a group (the network's resources[].groups) and use sources",
             "rule": "(has(self.sources) && size(self.sources) > 0) != has(self.sourceResource)"
           },
           {
-            "message": "a rule takes destinations or a destinationResource, exactly one",
+            "message": "a rule takes destinations or one destinationResource, exactly one: to target several resources, put them in a group (the network's resources[].groups) and use destinations",
             "rule": "(has(self.destinations) && size(self.destinations) > 0) != has(self.destinationResource)"
           }
         ]

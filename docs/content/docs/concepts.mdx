@@ -27,6 +27,35 @@ route groups, policy destinations…). Enforced at admission and again on
 every reconcile. Without any policy, everything is allowed; CRs bound to a
 `NetbirdLocalInstance` are bounded by that namespace's own token instead.
 
+## Policies
+
+A `NetbirdPolicy` holds the whole policy, its rules embedded and matched
+by `name`. Each side of a rule is either groups (`sources`,
+`destinations`) or **one** network resource (`sourceResource`,
+`destinationResource`): NetBird's API takes a single resource per side. To
+reach several resources, give them a group in their `NetbirdNetwork`
+(`resources[].groups`) and put that group in `destinations`:
+
+```yaml
+# NetbirdNetwork "home": both resources join the group "home-storage"
+resources:
+  - { name: nas, address: 192.168.1.10, groups: [{ name: home-storage }] }
+  - { name: backup, address: 192.168.1.11, groups: [{ name: home-storage }] }
+---
+# NetbirdPolicy: one rule towards both
+rules:
+  - name: storage
+    bidirectional: false
+    sources: [{ name: devs }]
+    destinations: [{ name: home-storage }]
+```
+
+`sourcePostureChecks` names NetBird posture checks a source peer must pass
+(`{external: <name>}`); left out, the policy keeps whatever the dashboard
+set. NetBird doesn't keep policy names unique: the webhook refuses a
+second `NetbirdPolicy` of the same name on a server, and a policy made
+elsewhere under that name shows as the advisory `PolicyNameShared`.
+
 ## Setup keys
 
 NetBird shows a setup key once, when it is created. The operator writes it

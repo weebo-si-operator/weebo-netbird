@@ -65,20 +65,20 @@ spec:
 | [`authorizedGroups`](#spec.rules.authorizedGroups) | `object[]` | no |  | `NetbirdSsh`: the groups whose users may log in, and as which local users. |
 | `bidirectional` | `boolean` | no | `false` | Traffic allowed both ways. |
 | `description` | `string` | no | `""` | Free text shown next to the rule. |
-| [`destinationResource`](#spec.rules.destinationResource) | `object` | no |  | A resource of a `NetbirdNetwork` of this namespace as the destination. |
+| [`destinationResource`](#spec.rules.destinationResource) | `object` | no |  | A resource of a `NetbirdNetwork` of this namespace as the destination, instead of `destinations`. One resource (NetBird takes one per side); to target several, put them in a group with the network's `resources[].groups` and use `destinations`. |
 | [`destinations`](#spec.rules.destinations) | `object[]` | no |  | The groups the traffic goes to. |
 | `enabled` | `boolean` | no | `true` | `false` keeps the rule but stops enforcing it. |
 | `name` | `string` | yes |  | Unique in the policy: rules are matched by name.<br /><br />Constraints: `minLength: 1` |
 | [`portRanges`](#spec.rules.portRanges) | `object[]` | no |  | Port ranges, `start` to `end` inclusive; `Tcp` and `Udp` only. |
 | `ports` | `string[]` | no |  | Single ports, `"1"` to `"65535"`; `Tcp` and `Udp` only. |
 | `protocol` | `string` | no | `"All"` | The protocol the rule matches: `All` (default), `Tcp`, `Udp`, `Icmp`, or `NetbirdSsh` (SSH access through the remote server).<br /><br />Values: `"All"`, `"Tcp"`, `"Udp"`, `"Icmp"`, `"NetbirdSsh"` |
-| [`sourceResource`](#spec.rules.sourceResource) | `object` | no |  | A resource of a `NetbirdNetwork` of this namespace as the source. |
+| [`sourceResource`](#spec.rules.sourceResource) | `object` | no |  | A resource of a `NetbirdNetwork` of this namespace as the source, instead of `sources`. One resource (NetBird takes one per side); to target several, put them in a group with the network's `resources[].groups` and use `sources`. |
 | [`sources`](#spec.rules.sources) | `object[]` | no |  | The groups the traffic comes from. |
 
 **Rules**
 
-- a rule takes sources or a sourceResource, exactly one — `(has(self.sources) && size(self.sources) > 0) != has(self.sourceResource)`
-- a rule takes destinations or a destinationResource, exactly one — `(has(self.destinations) && size(self.destinations) > 0) != has(self.destinationResource)`
+- a rule takes sources or one sourceResource, exactly one: to target several resources, put them in a group (the network's resources[].groups) and use sources — `(has(self.sources) && size(self.sources) > 0) != has(self.sourceResource)`
+- a rule takes destinations or one destinationResource, exactly one: to target several resources, put them in a group (the network's resources[].groups) and use destinations — `(has(self.destinations) && size(self.destinations) > 0) != has(self.destinationResource)`
 
 ### `spec.rules[].authorizedGroups[]` [#spec.rules.authorizedGroups]
 
