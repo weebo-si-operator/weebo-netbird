@@ -35,12 +35,15 @@
               "nullable": true,
               "properties": {
                 "key": {
+                  "description": "The key in the `Secret`'s `data` holding the value.",
                   "type": "string"
                 },
                 "name": {
+                  "description": "The `Secret`'s `metadata.name`.",
                   "type": "string"
                 },
                 "namespace": {
+                  "description": "The `Secret`'s namespace.",
                   "type": "string"
                 }
               },
@@ -152,12 +155,15 @@
           "nullable": true,
           "properties": {
             "key": {
+              "description": "The key in the `Secret`'s `data` holding the value.",
               "type": "string"
             },
             "name": {
+              "description": "The `Secret`'s `metadata.name`.",
               "type": "string"
             },
             "namespace": {
+              "description": "The `Secret`'s namespace.",
               "type": "string"
             }
           },
@@ -214,12 +220,15 @@
       "description": "A personal access token of a NetBird service user (role `admin`),\nsent as `Authorization: Token`. Read on every reconcile: rotating it\nneeds no restart. The operator renews it itself (`tokenRotation`).",
       "properties": {
         "key": {
+          "description": "The key in the `Secret`'s `data` holding the value.",
           "type": "string"
         },
         "name": {
+          "description": "The `Secret`'s `metadata.name`.",
           "type": "string"
         },
         "namespace": {
+          "description": "The `Secret`'s namespace.",
           "type": "string"
         }
       },

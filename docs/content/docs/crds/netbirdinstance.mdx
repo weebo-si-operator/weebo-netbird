@@ -66,9 +66,9 @@ spec:
 
 | Field | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `key` | `string` | yes |  |  |
-| `name` | `string` | yes |  |  |
-| `namespace` | `string` | yes |  |  |
+| `key` | `string` | yes |  | The key in the `Secret`'s `data` holding the value. |
+| `name` | `string` | yes |  | The `Secret`'s `metadata.name`. |
+| `namespace` | `string` | yes |  | The `Secret`'s namespace. |
 
 ### `spec.secretStore.vault.pathGrants[]` [#spec.secretStore.vault.pathGrants]
 
@@ -95,9 +95,9 @@ spec:
 
 | Field | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `key` | `string` | yes |  |  |
-| `name` | `string` | yes |  |  |
-| `namespace` | `string` | yes |  |  |
+| `key` | `string` | yes |  | The key in the `Secret`'s `data` holding the value. |
+| `name` | `string` | yes |  | The `Secret`'s `metadata.name`. |
+| `namespace` | `string` | yes |  | The `Secret`'s namespace. |
 
 ### `spec.tokenRotation` [#spec.tokenRotation]
 
@@ -115,9 +115,9 @@ spec:
 
 | Field | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `key` | `string` | yes |  |  |
-| `name` | `string` | yes |  |  |
-| `namespace` | `string` | yes |  |  |
+| `key` | `string` | yes |  | The key in the `Secret`'s `data` holding the value. |
+| `name` | `string` | yes |  | The `Secret`'s `metadata.name`. |
+| `namespace` | `string` | yes |  | The `Secret`'s namespace. |
 
 ## Build a manifest
 

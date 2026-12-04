@@ -4151,8 +4151,8 @@ dependencies = [
 
 [[package]]
 name = "weebo-kit-adapters"
-version = "0.36.0"
-source = "git+https://github.com/weebo-si-operator/weebo-operator-kit?tag=v0.36.0#ff2a6969743a125d316405f0972edc9bba54ad90"
+version = "0.37.0"
+source = "git+https://github.com/weebo-si-operator/weebo-operator-kit?tag=v0.37.0#84ae4a0079f86a982e3d6816cf7e34bcbde9ca86"
 dependencies = [
  "async-trait",
  "futures",
@@ -4173,8 +4173,8 @@ dependencies = [
 
 [[package]]
 name = "weebo-kit-api"
-version = "0.36.0"
-source = "git+https://github.com/weebo-si-operator/weebo-operator-kit?tag=v0.36.0#ff2a6969743a125d316405f0972edc9bba54ad90"
+version = "0.37.0"
+source = "git+https://github.com/weebo-si-operator/weebo-operator-kit?tag=v0.37.0#84ae4a0079f86a982e3d6816cf7e34bcbde9ca86"
 dependencies = [
  "k8s-openapi",
  "schemars",
@@ -4184,8 +4184,8 @@ dependencies = [
 
 [[package]]
 name = "weebo-kit-application"
-version = "0.36.0"
-source = "git+https://github.com/weebo-si-operator/weebo-operator-kit?tag=v0.36.0#ff2a6969743a125d316405f0972edc9bba54ad90"
+version = "0.37.0"
+source = "git+https://github.com/weebo-si-operator/weebo-operator-kit?tag=v0.37.0#84ae4a0079f86a982e3d6816cf7e34bcbde9ca86"
 dependencies = [
  "async-trait",
  "k8s-openapi",
@@ -4198,13 +4198,13 @@ dependencies = [
 
 [[package]]
 name = "weebo-kit-domain"
-version = "0.36.0"
-source = "git+https://github.com/weebo-si-operator/weebo-operator-kit?tag=v0.36.0#ff2a6969743a125d316405f0972edc9bba54ad90"
+version = "0.37.0"
+source = "git+https://github.com/weebo-si-operator/weebo-operator-kit?tag=v0.37.0#84ae4a0079f86a982e3d6816cf7e34bcbde9ca86"
 
 [[package]]
 name = "weebo-kit-perf"
-version = "0.36.0"
-source = "git+https://github.com/weebo-si-operator/weebo-operator-kit?tag=v0.36.0#ff2a6969743a125d316405f0972edc9bba54ad90"
+version = "0.37.0"
+source = "git+https://github.com/weebo-si-operator/weebo-operator-kit?tag=v0.37.0#84ae4a0079f86a982e3d6816cf7e34bcbde9ca86"
 dependencies = [
  "http",
  "k8s-openapi",
@@ -4218,8 +4218,8 @@ dependencies = [
 
 [[package]]
 name = "weebo-kit-runtime"
-version = "0.36.0"
-source = "git+https://github.com/weebo-si-operator/weebo-operator-kit?tag=v0.36.0#ff2a6969743a125d316405f0972edc9bba54ad90"
+version = "0.37.0"
+source = "git+https://github.com/weebo-si-operator/weebo-operator-kit?tag=v0.37.0#84ae4a0079f86a982e3d6816cf7e34bcbde9ca86"
 dependencies = [
  "async-trait",
  "axum",
@@ -4246,8 +4246,8 @@ dependencies = [
 
 [[package]]
 name = "weebo-kit-testkit"
-version = "0.36.0"
-source = "git+https://github.com/weebo-si-operator/weebo-operator-kit?tag=v0.36.0#ff2a6969743a125d316405f0972edc9bba54ad90"
+version = "0.37.0"
+source = "git+https://github.com/weebo-si-operator/weebo-operator-kit?tag=v0.37.0#84ae4a0079f86a982e3d6816cf7e34bcbde9ca86"
 dependencies = [
  "envtest",
  "k8s-openapi",

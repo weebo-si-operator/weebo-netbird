@@ -57,8 +57,8 @@ spec:
 
 | Field | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `key` | `string` | yes |  |  |
-| `name` | `string` | yes |  |  |
+| `key` | `string` | yes |  | The key in the `Secret`'s `data` holding the value. |
+| `name` | `string` | yes |  | The `Secret`'s `metadata.name`, in the CR's own namespace. |
 
 ### `spec.sharedWith` [#spec.sharedWith]
 
@@ -94,8 +94,8 @@ spec:
 
 | Field | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `key` | `string` | yes |  |  |
-| `name` | `string` | yes |  |  |
+| `key` | `string` | yes |  | The key in the `Secret`'s `data` holding the value. |
+| `name` | `string` | yes |  | The `Secret`'s `metadata.name`, in the CR's own namespace. |
 
 ### `spec.tokenRotation` [#spec.tokenRotation]
 

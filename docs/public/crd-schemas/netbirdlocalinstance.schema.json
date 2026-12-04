@@ -15,9 +15,11 @@
           "description": "A personal access token of a NetBird service user, in a `Secret` of\nthis namespace labelled `netbird.weebo.io/instance-token: \"true\"`\n(without the label the operator doesn't read it).",
           "properties": {
             "key": {
+              "description": "The key in the `Secret`'s `data` holding the value.",
               "type": "string"
             },
             "name": {
+              "description": "The `Secret`'s `metadata.name`, in the CR's own namespace.",
               "type": "string"
             }
           },
@@ -110,9 +112,11 @@
           "nullable": true,
           "properties": {
             "key": {
+              "description": "The key in the `Secret`'s `data` holding the value.",
               "type": "string"
             },
             "name": {
+              "description": "The `Secret`'s `metadata.name`, in the CR's own namespace.",
               "type": "string"
             }
           },

@@ -11,12 +11,15 @@
       "description": "The OAuth2 client id, in a `Secret`.",
       "properties": {
         "key": {
+          "description": "The key in the `Secret`'s `data` holding the value.",
           "type": "string"
         },
         "name": {
+          "description": "The `Secret`'s `metadata.name`.",
           "type": "string"
         },
         "namespace": {
+          "description": "The `Secret`'s namespace.",
           "type": "string"
         }
       },
@@ -31,12 +34,15 @@
       "description": "The OAuth2 client secret, in a `Secret`. Read on every reconcile: a\nchanged value is sent again.",
       "properties": {
         "key": {
+          "description": "The key in the `Secret`'s `data` holding the value.",
           "type": "string"
         },
         "name": {
+          "description": "The `Secret`'s `metadata.name`.",
           "type": "string"
         },
         "namespace": {
+          "description": "The `Secret`'s namespace.",
           "type": "string"
         }
       },
