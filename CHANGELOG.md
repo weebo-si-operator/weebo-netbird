@@ -2,6 +2,14 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.1.4](https://github.com/weebo-si-operator/weebo-netbird/compare/74d291cd967a43c10041eafa01803c502b779e27..v0.1.4) - 2026-12-04
+#### Documentation
+- fill the gaps of a completeness pass - ([74d291c](https://github.com/weebo-si-operator/weebo-netbird/commit/74d291cd967a43c10041eafa01803c502b779e27)) - Max Batleforc, Claude Opus 5.5
+#### Build system
+- (**deps**) move to weebo-operator-kit v0.37.0 - ([a1cdcfe](https://github.com/weebo-si-operator/weebo-netbird/commit/a1cdcfed4c67778899219c68659816433812dbd8)) - Max Batleforc, Claude Opus 5.5
+
+- - -
+
 ## [v0.1.3](https://github.com/weebo-si-operator/weebo-netbird/compare/bd710942f47497abb29e7424a2788b4b2ced32fb..v0.1.3) - 2026-12-04
 #### Features
 - ![BREAKING](https://img.shields.io/badge/BREAKING-red) (**api**) a policy rule states bidirectional, no default - ([579d59f](https://github.com/weebo-si-operator/weebo-netbird/commit/579d59f315aef943ed27acc071f4750a5c7cccca)) - Max Batleforc, Claude Opus 5.5
