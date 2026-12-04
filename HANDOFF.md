@@ -1,7 +1,9 @@
 # weebo-netbird — handoff (RFC 0010, phase 0 + v0.1.0 scope + importer)
 
 State on 2026-12-04. https://github.com/weebo-si-operator/weebo-netbird
-(private), released **v0.1.2** (v0.1.1 before it; the v0.1.0 tag was
+(private), released **v0.1.3** (network parts recorded at once, router
+names required, `ResourceInUse`, `PolicyNameShared`, `sourcePostureChecks`,
+explicit `bidirectional`; v0.1.2 and v0.1.1 before it; the v0.1.0 tag was
 dropped after a failed publish). v0.1.2 holds the fixes of the
 production-readiness review: setup keys, token rotation, metered gateway,
 canonical values, pinned peers, one server per URL, guides, e2e on kind,
