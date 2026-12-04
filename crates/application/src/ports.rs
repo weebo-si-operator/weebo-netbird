@@ -250,8 +250,9 @@ pub trait ClusterReader: Send + Sync {
     async fn group(&self, name: &str) -> Result<Option<RefState>, ClusterError>;
     /// The `NetbirdNetwork` `name` of `namespace`.
     async fn network(&self, namespace: &str, name: &str) -> Result<Option<RefState>, ClusterError>;
-    /// The names of the `NetbirdAccountSettings` bound to `instance`,
-    /// oldest first.
+    /// The names of the `NetbirdAccountSettings` bound to `instance` or to
+    /// another instance on the same NetBird server (one account per
+    /// server), oldest first.
     async fn account_settings_on(
         &self,
         instance: &BoundInstance,
@@ -262,8 +263,9 @@ pub trait ClusterReader: Send + Sync {
         instance: &BoundInstance,
     ) -> Result<Option<InstanceSettings>, ClusterError>;
     /// The CRs of `kind` (`NetbirdGroup`…) whose status records `remote_id`
-    /// on `instance`, as `Kind/<namespace>/<name>` (`Kind/<name>` when
-    /// cluster-scoped): the importer's unique-claim guard.
+    /// on `instance` or on another instance with the same NetBird server
+    /// (same normalised URL), as `Kind/<namespace>/<name>` (`Kind/<name>`
+    /// when cluster-scoped): the importer's unique-claim guard.
     async fn claimants(
         &self,
         kind: &str,

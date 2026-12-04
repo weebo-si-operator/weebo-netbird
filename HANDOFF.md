@@ -172,6 +172,15 @@ D27 masked prefix, rate-limit answer, each kind's CRUD.
   on every call (no reflector cache) and ignores stores' `labelSelector`;
   two `NetbirdAccountSettings` created at once both apply until the
   webhook's one-per-instance check is the only guard.
+- Two instances (`NetbirdInstance`/`NetbirdLocalInstance`) on one NetBird
+  server (same URL once normalised: scheme/host case, default port,
+  trailing `/`) are one account: claims (`claimants`, the importer's
+  guard) and the one-`NetbirdAccountSettings` rule compare servers, not
+  instances. A second instance on a server is allowed (a namespace's own
+  local instance next to the cluster one is the expected setup). The
+  webhook's account-settings check still compares `instanceRef` only, and
+  a `NetbirdGroup` reference across two instances of one server is still
+  refused (`ReferenceNotReady`).
 - No token-expiry metric; many CRD fields lack descriptions (crdgen
   warns); no docs-pages workflow.
 - weebo5 import table not drawn (weebo5 out of bounds for this run).

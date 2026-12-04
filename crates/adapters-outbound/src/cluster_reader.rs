@@ -25,7 +25,7 @@ use kube::{Api, Client, Resource, ResourceExt};
 use weebo_kit_adapters::{Resolved, read_secret_key};
 use weebo_kit_api::status::ready;
 
-use crate::gateway_factory::OperatorInstances;
+use crate::gateway_factory::{OperatorInstances, endpoint, server_key};
 use crate::secret_store_factory::FIELD_MANAGER;
 
 pub struct KubeClusterReader {
@@ -36,6 +36,25 @@ pub struct KubeClusterReader {
 impl KubeClusterReader {
     pub fn new(client: Client, instances: Arc<OperatorInstances>) -> Self {
         Self { client, instances }
+    }
+
+    /// The NetBird server `instance` reaches ([`server_key`]), `None` when
+    /// it can't be told.
+    async fn server_of(&self, instance: &BoundInstance) -> Option<String> {
+        let resolved = self.instances.get(instance).await.ok()??;
+        endpoint(&resolved).ok().map(|e| server_key(&e.url))
+    }
+
+    /// Whether `other` manages the same NetBird objects as `instance`
+    /// (reaching `server`): the same instance, or another one on the same
+    /// server — one account per self-hosted server, so its objects too.
+    async fn same_server(
+        &self,
+        instance: &BoundInstance,
+        server: Option<&str>,
+        other: &BoundInstance,
+    ) -> bool {
+        other == instance || (server.is_some() && self.server_of(other).await.as_deref() == server)
     }
 }
 
@@ -58,13 +77,13 @@ fn ref_state(status: Option<&Status>) -> RefState {
     }
 }
 
-/// The CRs of `K` whose status records `remote_id` on `instance`.
+/// The CRs of `K` whose status records `remote_id`, with the instance
+/// they record.
 async fn claimants_of<K>(
     client: &Client,
     remote_id: &str,
-    instance: &BoundInstance,
     status: fn(&K) -> Option<&Status>,
-) -> Result<Vec<String>, ClusterError>
+) -> Result<Vec<(String, Option<BoundInstance>)>, ClusterError>
 where
     K: Resource<DynamicType = ()> + Clone + std::fmt::Debug + serde::de::DeserializeOwned,
 {
@@ -75,52 +94,60 @@ where
         .map_err(kube_error)?
         .items
         .iter()
-        .filter(|cr| {
-            status(cr).is_some_and(|s| {
-                s.remote_id.as_deref() == Some(remote_id)
-                    && s.instance.as_ref().is_none_or(|i| i == instance)
-            })
-        })
-        .map(|cr| match cr.namespace() {
-            Some(ns) => format!("{}/{ns}/{}", K::kind(&()), cr.name_any()),
-            None => format!("{}/{}", K::kind(&()), cr.name_any()),
+        .filter_map(|cr| {
+            let s = status(cr).filter(|s| s.remote_id.as_deref() == Some(remote_id))?;
+            let name = match cr.namespace() {
+                Some(ns) => format!("{}/{ns}/{}", K::kind(&()), cr.name_any()),
+                None => format!("{}/{}", K::kind(&()), cr.name_any()),
+            };
+            Some((name, s.instance.clone()))
         })
         .collect())
 }
 
 #[async_trait::async_trait]
 impl ClusterReader for KubeClusterReader {
+    /// Another instance on the same NetBird server counts: its CRs own
+    /// the same objects.
     async fn claimants(
         &self,
         kind: &str,
         remote_id: &str,
         instance: &BoundInstance,
     ) -> Result<Vec<String>, ClusterError> {
-        let c = &self.client;
-        let (id, on) = (remote_id, instance);
-        match kind {
-            "NetbirdGroup" => claimants_of::<NetbirdGroup>(c, id, on, |k| k.status.as_ref()).await,
+        let (c, id) = (&self.client, remote_id);
+        let found = match kind {
+            "NetbirdGroup" => claimants_of::<NetbirdGroup>(c, id, |k| k.status.as_ref()).await,
             "NetbirdAccountSettings" => {
-                claimants_of::<NetbirdAccountSettings>(c, id, on, |k| k.status.as_ref()).await
+                claimants_of::<NetbirdAccountSettings>(c, id, |k| k.status.as_ref()).await
             }
             "NetbirdIdentityProvider" => {
-                claimants_of::<NetbirdIdentityProvider>(c, id, on, |k| k.status.as_ref()).await
+                claimants_of::<NetbirdIdentityProvider>(c, id, |k| k.status.as_ref()).await
             }
             "NetbirdSetupKey" => {
-                claimants_of::<NetbirdSetupKey>(c, id, on, |k| k.status.as_ref()).await
+                claimants_of::<NetbirdSetupKey>(c, id, |k| k.status.as_ref()).await
             }
-            "NetbirdPolicy" => {
-                claimants_of::<NetbirdPolicy>(c, id, on, |k| k.status.as_ref()).await
-            }
-            "NetbirdRoute" => claimants_of::<NetbirdRoute>(c, id, on, |k| k.status.as_ref()).await,
+            "NetbirdPolicy" => claimants_of::<NetbirdPolicy>(c, id, |k| k.status.as_ref()).await,
+            "NetbirdRoute" => claimants_of::<NetbirdRoute>(c, id, |k| k.status.as_ref()).await,
             "NetbirdNameserverGroup" => {
-                claimants_of::<NetbirdNameserverGroup>(c, id, on, |k| k.status.as_ref()).await
+                claimants_of::<NetbirdNameserverGroup>(c, id, |k| k.status.as_ref()).await
             }
-            "NetbirdNetwork" => {
-                claimants_of::<NetbirdNetwork>(c, id, on, |k| k.status.as_ref()).await
-            }
+            "NetbirdNetwork" => claimants_of::<NetbirdNetwork>(c, id, |k| k.status.as_ref()).await,
             other => Err(ClusterError(format!("no claims are kept for {other}"))),
+        }?;
+        let server = self.server_of(instance).await;
+        let mut claimants = Vec::new();
+        for (name, on) in found {
+            // No instance recorded: any instance.
+            let same = match &on {
+                None => true,
+                Some(on) => self.same_server(instance, server.as_deref(), on).await,
+            };
+            if same {
+                claimants.push(name);
+            }
         }
+        Ok(claimants)
     }
 
     async fn group(&self, name: &str) -> Result<Option<RefState>, ClusterError> {
@@ -157,22 +184,31 @@ impl ClusterReader for KubeClusterReader {
         Ok(Some(state))
     }
 
-    /// shortcut: counts the CRs whose status records `instance`: two
-    /// created at once both apply until the webhook's one-per-instance
-    /// check (by `instanceRef`) is the only guard.
+    /// Every instance on the same NetBird server counts (one account per
+    /// server). shortcut: counts the CRs whose status records an instance:
+    /// two created at once both apply until the webhook's one-per-instance
+    /// check (by `instanceRef`, blind to a second instance on the same
+    /// server) is the only guard; a guard on the server needs a lease.
     async fn account_settings_on(
         &self,
         instance: &BoundInstance,
     ) -> Result<Vec<String>, ClusterError> {
         let api: Api<NetbirdAccountSettings> = Api::all(self.client.clone());
-        let mut on: Vec<NetbirdAccountSettings> = api
+        let server = self.server_of(instance).await;
+        let mut on: Vec<NetbirdAccountSettings> = Vec::new();
+        for s in api
             .list(&ListParams::default())
             .await
             .map_err(kube_error)?
             .items
-            .into_iter()
-            .filter(|s| s.status.as_ref().and_then(|s| s.instance.as_ref()) == Some(instance))
-            .collect();
+        {
+            let bound = s.status.as_ref().and_then(|st| st.instance.as_ref());
+            if let Some(bound) = bound
+                && self.same_server(instance, server.as_deref(), bound).await
+            {
+                on.push(s);
+            }
+        }
         on.sort_by(|a, b| {
             (a.creation_timestamp().map(|t| t.0), a.name_any())
                 .cmp(&(b.creation_timestamp().map(|t| t.0), b.name_any()))
