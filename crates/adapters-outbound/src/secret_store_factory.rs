@@ -67,15 +67,14 @@ impl NetbirdSecretStoreFactory {
     }
 }
 
-/// Logs in to the Vault of `instance` (cached by `logins`).
-async fn vault_for(
-    client: Client,
-    logins: Arc<VaultLogins>,
-    instance: String,
-    spec: VaultSecretStoreSpec,
-) -> Result<Arc<VaultSecretStore>, String> {
+/// The kit's Vault connection of an instance's `secretStore.vault`, and
+/// the CA bundle its `caSecretRef` names (read here).
+pub async fn vault_config(
+    client: &Client,
+    spec: &VaultSecretStoreSpec,
+) -> Result<(VaultConfig, Option<Vec<u8>>), String> {
     let ca = match &spec.ca_secret_ref {
-        Some(r) => Some(read_secret_key(&client, r).await?.ok_or_else(|| {
+        Some(r) => Some(read_secret_key(client, r).await?.ok_or_else(|| {
             format!(
                 "Vault caSecretRef {}/{} has no key {:?}",
                 r.namespace, r.name, r.key
@@ -97,6 +96,17 @@ async fn vault_for(
             .zip(ca.as_ref())
             .map(|(r, pem)| VaultConfig::ca_source_of(r, pem)),
     };
+    Ok((config, ca))
+}
+
+/// Logs in to the Vault of `instance` (cached by `logins`).
+async fn vault_for(
+    client: Client,
+    logins: Arc<VaultLogins>,
+    instance: String,
+    spec: VaultSecretStoreSpec,
+) -> Result<Arc<VaultSecretStore>, String> {
+    let (config, ca) = vault_config(&client, &spec).await?;
     logins
         .get(&instance, &config, || async move { Ok(ca) })
         .await

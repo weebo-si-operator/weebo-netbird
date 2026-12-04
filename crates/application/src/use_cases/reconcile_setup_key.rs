@@ -29,7 +29,8 @@ fn target_failed(why: impl std::fmt::Display) -> Failure {
     Failure::new(ReasonCode::SecretTargetFailed, why.to_string())
 }
 
-fn owner(cr: &NetbirdSetupKey) -> SecretOwner<'_> {
+/// The owner its values are recorded under.
+pub fn owner(cr: &NetbirdSetupKey) -> SecretOwner<'_> {
     SecretOwner::namespaced(
         <NetbirdSetupKey as Reconcile>::KIND,
         namespace_of(&cr.metadata),
@@ -38,7 +39,7 @@ fn owner(cr: &NetbirdSetupKey) -> SecretOwner<'_> {
 }
 
 /// The targets with the key each holds the value under.
-fn targets(cr: &NetbirdSetupKey, store: &dyn SecretStore) -> Vec<(SecretTarget, String)> {
+pub fn targets(cr: &NetbirdSetupKey, store: &dyn SecretStore) -> Vec<(SecretTarget, String)> {
     if cr.spec.secret_targets.is_empty() {
         return emit::targets(&[], name_of(&cr.metadata), store)
             .into_iter()

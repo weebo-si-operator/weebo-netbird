@@ -488,6 +488,11 @@ impl RemoteGateway for NetbirdGateway {
         })
     }
 
+    async fn ids(&self, kind: &Kind) -> Result<Vec<String>, GatewayError> {
+        let listed: Vec<WithId> = self.get(&path(kind)).await?;
+        Ok(listed.into_iter().filter_map(|o| o.id).collect())
+    }
+
     async fn create(&self, kind: &Kind, object: &Object) -> Result<Created, GatewayError> {
         let at = path(kind);
         let what = at.join("/");

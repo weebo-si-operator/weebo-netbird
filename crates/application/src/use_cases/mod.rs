@@ -9,6 +9,7 @@
 //! when there is none (never adopt by name, D5), write only what drifted.
 
 pub mod admission;
+pub mod import;
 pub mod reconcile_account_settings;
 pub mod reconcile_group;
 pub mod reconcile_identity_provider;

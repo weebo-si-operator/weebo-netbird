@@ -189,6 +189,19 @@ impl RemoteGateway for FakeGateway {
             .map(|(_, o)| o.clone()))
     }
 
+    async fn ids(&self, kind: &Kind) -> Result<Vec<String>, GatewayError> {
+        self.check()?;
+        let objects = self.objects.lock().unwrap();
+        let mut ids: Vec<String> = objects
+            .iter()
+            .filter(|(_, (k, _))| k == kind)
+            .map(|(id, _)| id.clone())
+            .collect();
+        // Creation order, as NetBird lists them.
+        ids.sort_by_key(|id| id.parse::<u64>().unwrap_or(u64::MAX));
+        Ok(ids)
+    }
+
     async fn create(&self, kind: &Kind, object: &Object) -> Result<Created, GatewayError> {
         self.check()?;
         if let Object::Group(g) = object {
@@ -387,6 +400,8 @@ pub struct FakeCluster {
     secrets: Mutex<BTreeMap<String, String>>,
     fail_writes: Mutex<bool>,
     policies: Mutex<Vec<Vec<NamespaceRule>>>,
+    /// `(kind, remote id)` → the CRs claiming it.
+    claims: Mutex<BTreeMap<(String, String), Vec<String>>>,
 }
 
 impl Default for FakeCluster {
@@ -399,6 +414,7 @@ impl Default for FakeCluster {
             secrets: Mutex::default(),
             fail_writes: Mutex::default(),
             policies: Mutex::default(),
+            claims: Mutex::default(),
         }
     }
 }
@@ -466,6 +482,16 @@ impl FakeCluster {
         *self.fail_writes.lock().unwrap() = fail;
     }
 
+    /// The CR `owner` (`Kind/ns/name`) records `remote_id` of `kind`.
+    pub fn add_claim(&self, kind: &str, remote_id: &str, owner: &str) {
+        self.claims
+            .lock()
+            .unwrap()
+            .entry((kind.into(), remote_id.into()))
+            .or_default()
+            .push(owner.into());
+    }
+
     pub fn set_policies(&self, policies: Vec<Vec<NamespaceRule>>) {
         *self.policies.lock().unwrap() = policies;
     }
@@ -506,6 +532,21 @@ impl ClusterReader for FakeCluster {
             default_backend: SecretStoreBackend::Kubernetes,
             vault: None,
         }))
+    }
+
+    async fn claimants(
+        &self,
+        kind: &str,
+        remote_id: &str,
+        _instance: &BoundInstance,
+    ) -> Result<Vec<String>, ClusterError> {
+        Ok(self
+            .claims
+            .lock()
+            .unwrap()
+            .get(&(kind.to_string(), remote_id.to_string()))
+            .cloned()
+            .unwrap_or_default())
     }
 
     async fn secret_value(&self, secret: &SecretKeyRef) -> Result<Option<String>, ClusterError> {

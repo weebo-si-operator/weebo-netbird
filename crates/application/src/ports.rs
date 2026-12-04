@@ -101,6 +101,9 @@ pub trait RemoteGateway: Send + Sync {
     async fn version(&self) -> Result<String, GatewayError>;
     /// The object `id` of `kind`, `None` when there is none.
     async fn read(&self, kind: &Kind, id: &str) -> Result<Option<Object>, GatewayError>;
+    /// The ids of every object of `kind` (the importer matches a network's
+    /// resources and routers with them).
+    async fn ids(&self, kind: &Kind) -> Result<Vec<String>, GatewayError>;
     async fn create(&self, kind: &Kind, object: &Object) -> Result<Created, GatewayError>;
     /// Writes the owned fields of `object` on `id`. NetBird's `PUT`
     /// replaces the whole object: the implementation re-reads it and sends
@@ -237,6 +240,15 @@ pub trait ClusterReader: Send + Sync {
         &self,
         instance: &BoundInstance,
     ) -> Result<Option<InstanceSettings>, ClusterError>;
+    /// The CRs of `kind` (`NetbirdGroup`…) whose status records `remote_id`
+    /// on `instance`, as `Kind/<namespace>/<name>` (`Kind/<name>` when
+    /// cluster-scoped): the importer's unique-claim guard.
+    async fn claimants(
+        &self,
+        kind: &str,
+        remote_id: &str,
+        instance: &BoundInstance,
+    ) -> Result<Vec<String>, ClusterError>;
     /// The value under `key` of a `Secret`, `None` when missing.
     async fn secret_value(&self, secret: &SecretKeyRef) -> Result<Option<String>, ClusterError>;
     /// Writes `value` under `key` of an existing `Secret` (the instance's

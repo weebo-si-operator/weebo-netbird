@@ -58,7 +58,6 @@ pub struct Ctx {
     pub policies: Arc<Policies>,
     /// The secret stores of each instance (setup key targets).
     pub stores: Arc<dyn SecretStoreFactory>,
-    /// What those stores hold (D27).
     /// Which instance a CR lives on (the kit's `Instances`, on the watch
     /// scope).
     pub instances: Arc<dyn InstanceDirectory>,

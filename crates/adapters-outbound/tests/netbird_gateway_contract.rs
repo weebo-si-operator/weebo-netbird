@@ -552,3 +552,20 @@ async fn the_operator_finds_itself_and_renews_its_token() {
     );
     gw.delete_token(&user, "t1").await.unwrap();
 }
+
+#[tokio::test]
+async fn a_networks_parts_are_listed_by_id() {
+    let (server, gw) = gateway().await;
+    Mock::given(method("GET"))
+        .and(path("/api/networks/n1/routers"))
+        .respond_with(ok(json!([
+            {"id": "r1", "peer_groups": ["g1"], "metric": 9999, "masquerade": true, "enabled": true},
+            {"id": "r2", "peer": "p1", "metric": 100, "masquerade": false, "enabled": true},
+        ])))
+        .mount(&server)
+        .await;
+    let kind = Kind::NetworkRouter {
+        network: "n1".into(),
+    };
+    assert_eq!(gw.ids(&kind).await.unwrap(), ["r1", "r2"]);
+}

@@ -10,7 +10,10 @@ use std::sync::Arc;
 use api::common::{SecretKeyRef, SecretStoreBackend};
 use api::namespace_policy::NamespaceRule;
 use api::status::Status;
-use api::{NetbirdAccountSettings, NetbirdGroup, NetbirdNamespacePolicy, NetbirdNetwork};
+use api::{
+    NetbirdAccountSettings, NetbirdGroup, NetbirdIdentityProvider, NetbirdNameserverGroup,
+    NetbirdNamespacePolicy, NetbirdNetwork, NetbirdPolicy, NetbirdRoute, NetbirdSetupKey,
+};
 use application::ports::{
     BoundInstance, ClusterError, ClusterReader, InstanceSettings, PolicySource, RefState,
     VaultPaths,
@@ -18,7 +21,7 @@ use application::ports::{
 use domain::model::{ResourceRef, resource_type};
 use k8s_openapi::api::core::v1::Secret;
 use kube::api::{ListParams, Patch, PatchParams};
-use kube::{Api, Client, ResourceExt};
+use kube::{Api, Client, Resource, ResourceExt};
 use weebo_kit_adapters::{Resolved, read_secret_key};
 use weebo_kit_api::status::ready;
 
@@ -55,8 +58,71 @@ fn ref_state(status: Option<&Status>) -> RefState {
     }
 }
 
+/// The CRs of `K` whose status records `remote_id` on `instance`.
+async fn claimants_of<K>(
+    client: &Client,
+    remote_id: &str,
+    instance: &BoundInstance,
+    status: fn(&K) -> Option<&Status>,
+) -> Result<Vec<String>, ClusterError>
+where
+    K: Resource<DynamicType = ()> + Clone + std::fmt::Debug + serde::de::DeserializeOwned,
+{
+    let api: Api<K> = Api::all(client.clone());
+    Ok(api
+        .list(&ListParams::default())
+        .await
+        .map_err(kube_error)?
+        .items
+        .iter()
+        .filter(|cr| {
+            status(cr).is_some_and(|s| {
+                s.remote_id.as_deref() == Some(remote_id)
+                    && s.instance.as_ref().is_none_or(|i| i == instance)
+            })
+        })
+        .map(|cr| match cr.namespace() {
+            Some(ns) => format!("{}/{ns}/{}", K::kind(&()), cr.name_any()),
+            None => format!("{}/{}", K::kind(&()), cr.name_any()),
+        })
+        .collect())
+}
+
 #[async_trait::async_trait]
 impl ClusterReader for KubeClusterReader {
+    async fn claimants(
+        &self,
+        kind: &str,
+        remote_id: &str,
+        instance: &BoundInstance,
+    ) -> Result<Vec<String>, ClusterError> {
+        let c = &self.client;
+        let (id, on) = (remote_id, instance);
+        match kind {
+            "NetbirdGroup" => claimants_of::<NetbirdGroup>(c, id, on, |k| k.status.as_ref()).await,
+            "NetbirdAccountSettings" => {
+                claimants_of::<NetbirdAccountSettings>(c, id, on, |k| k.status.as_ref()).await
+            }
+            "NetbirdIdentityProvider" => {
+                claimants_of::<NetbirdIdentityProvider>(c, id, on, |k| k.status.as_ref()).await
+            }
+            "NetbirdSetupKey" => {
+                claimants_of::<NetbirdSetupKey>(c, id, on, |k| k.status.as_ref()).await
+            }
+            "NetbirdPolicy" => {
+                claimants_of::<NetbirdPolicy>(c, id, on, |k| k.status.as_ref()).await
+            }
+            "NetbirdRoute" => claimants_of::<NetbirdRoute>(c, id, on, |k| k.status.as_ref()).await,
+            "NetbirdNameserverGroup" => {
+                claimants_of::<NetbirdNameserverGroup>(c, id, on, |k| k.status.as_ref()).await
+            }
+            "NetbirdNetwork" => {
+                claimants_of::<NetbirdNetwork>(c, id, on, |k| k.status.as_ref()).await
+            }
+            other => Err(ClusterError(format!("no claims are kept for {other}"))),
+        }
+    }
+
     async fn group(&self, name: &str) -> Result<Option<RefState>, ClusterError> {
         let api: Api<NetbirdGroup> = Api::all(self.client.clone());
         Ok(api
