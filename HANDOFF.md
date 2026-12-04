@@ -1,6 +1,8 @@
 # weebo-netbird — handoff (RFC 0010, phase 0 + v0.1.0 scope + importer)
 
-State on 2026-12-04. Local commits only: no remote, no tag, no release.
+State on 2026-12-04. Pushed to `main` on
+https://github.com/weebo-si-operator/weebo-netbird (private); no tag, no
+release yet.
 On weebo-operator-kit **v0.36.0** (`SecretStore::read`, Vault targets
 merged into the path with `owner-keys`).
 Design: weebo-operator-kit `docs/rfc-0010-netbird.md`. Spike findings:
@@ -98,6 +100,8 @@ unmanaged (warned). Docs: `docs/content/docs/importing.mdx`.
   Secret, 7 CRs imported, then the real controllers reconcile them all to
   `Ready` with no `weebo_netbird_remote_writes_total` at all — same key
   id, same value).
+  Re-run green on 2026-12-04 after the D7 peers / D10 resumable rotation
+  commit (3/3).
 - `task coverage`: the kit's `rust:coverage` run inside
   `scripts/live-netbird.sh` (the script runs the command it is given with
   `NETBIRD_URL`/`NETBIRD_TOKEN` exported; without them it fails up
@@ -152,8 +156,8 @@ D27 masked prefix, rate-limit answer, each kind's CRUD.
   the manifests).
 - Shortcuts (marked `shortcut:` in code): the cluster reader reads the API
   on every call (no reflector cache) and ignores stores' `labelSelector`;
-  a partly failed rotation stays `SetupKeyValueMismatch` until
-  `rotate-secret`.
+  two `NetbirdAccountSettings` created at once both apply until the
+  webhook's one-per-instance check is the only guard.
 - No token-expiry metric; many CRD fields lack descriptions (crdgen
   warns); no docs-pages workflow.
 - weebo5 import table not drawn (weebo5 out of bounds for this run).
