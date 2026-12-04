@@ -1,0 +1,86 @@
+name: Release
+
+# Gates main on the kind e2e, bumps the version from conventional commits,
+# pushes the bump commit + tag, then calls publish.yml for that tag (a tag
+# pushed with GITHUB_TOKEN triggers no workflow on its own), which pushes
+# and signs the images and the chart and creates the GitHub Release.
+# Manual only. This repository's commits must be signed: while main's
+# protection requires it, the bot's unsigned bump commit is refused, so bump
+# locally instead (`cog bump --auto`, then push the commit and tag) —
+# publish.yml runs on the pushed tag, e2e gate included.
+on:
+  workflow_dispatch: {}
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  # Before anything is tagged: a failing e2e must not leave a tag without
+  # artifacts behind.
+  e2e:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/e2e.yml
+    with:
+      ref: main
+
+  bump:
+    needs: e2e
+    runs-on: ubuntu-latest
+    permissions:
+      # Pushes the bump commit and the tag.
+      contents: write
+    outputs:
+      bumped: ${{ steps.bump.outputs.bumped }}
+      tag: ${{ steps.bump.outputs.tag }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: main
+          fetch-depth: 0
+          # Kept: this job pushes.
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: ./.github/actions/setup-mise
+      - run: mise install
+      - name: Configure git identity for the bump commit
+        run: |
+          git config user.name "weebo-netbird-bot"
+          git config user.email "actions@users.noreply.github.com"
+      - name: Bump version from conventional commits
+        id: bump
+        run: |
+          before=$(git rev-parse HEAD)
+          # Exits 0 when nothing needs a bump; any non-zero exit (e.g. the
+          # pre_bump_hooks script failing) is a real failure.
+          mise exec -- cog bump --auto --skip-ci
+          if [ "$before" = "$(git rev-parse HEAD)" ]; then
+            echo "bumped=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "bumped=true" >> "$GITHUB_OUTPUT"
+            echo "tag=$(git describe --tags --abbrev=0)" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Push bump commit and tag
+        if: steps.bump.outputs.bumped == 'true'
+        env:
+          TAG: ${{ steps.bump.outputs.tag }}
+        run: |
+          git push origin HEAD:main
+          git push origin "refs/tags/$TAG"
+
+  publish:
+    needs: bump
+    if: needs.bump.outputs.bumped == 'true'
+    # The union of what publish.yml's jobs request.
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+    uses: ./.github/workflows/publish.yml
+    with:
+      tag: ${{ needs.bump.outputs.tag }}
+      # The e2e job above already ran on main; the bump commit only
+      # changes version numbers.
+      run-e2e: false
