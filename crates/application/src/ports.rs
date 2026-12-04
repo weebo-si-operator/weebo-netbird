@@ -250,6 +250,14 @@ pub trait ClusterReader: Send + Sync {
     async fn group(&self, name: &str) -> Result<Option<RefState>, ClusterError>;
     /// The `NetbirdNetwork` `name` of `namespace`.
     async fn network(&self, namespace: &str, name: &str) -> Result<Option<RefState>, ClusterError>;
+    /// The resources of the `NetbirdNetwork` `network` that the
+    /// `NetbirdPolicy`s of `namespace` name (`sourceResource` /
+    /// `destinationResource`), as `(policy, resource)`.
+    async fn network_resource_users(
+        &self,
+        namespace: &str,
+        network: &str,
+    ) -> Result<Vec<(String, String)>, ClusterError>;
     /// The names of the `NetbirdAccountSettings` bound to `instance` or to
     /// another instance on the same NetBird server (one account per
     /// server), oldest first.

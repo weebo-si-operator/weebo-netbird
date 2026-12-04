@@ -9,7 +9,8 @@
 //! namespaced kinds bound to a `NetbirdInstance` — the
 //! `NetbirdNamespacePolicy` allow-list (D7: kinds, then groups) and a
 //! setup key's Vault targets. One `NetbirdAccountSettings` per
-//! `instanceRef`. Anything it doesn't understand fails closed.
+//! `instanceRef`. A `NetbirdNetwork` keeps the resources a
+//! `NetbirdPolicy` of its namespace names (`ResourceInUse`). Anything it doesn't understand fails closed.
 
 use std::sync::Arc;
 
@@ -20,8 +21,8 @@ use application::ports::{
 };
 use application::use_cases::admission::{
     check_account_settings, check_identity_provider, check_nameserver_group, check_network,
-    check_policy, check_route, check_setup_key, groups_of_network, groups_of_policy,
-    groups_of_route, peers_of_network, peers_of_route,
+    check_policy, check_removed_resources, check_route, check_setup_key, groups_of_network,
+    groups_of_policy, groups_of_route, peers_of_network, peers_of_route,
 };
 use application::use_cases::{enforce, policy_names};
 use axum::Router;
@@ -191,7 +192,8 @@ impl Admission for WebhookState {
                         targets: Vec::new(),
                     },
                 )
-                .await
+                .await?;
+                self.resources_kept(namespace, &cr).await
             }
             other => Err(Denial::new(
                 ReasonCode::NamespaceNotAllowed,
@@ -273,6 +275,31 @@ impl WebhookState {
         });
         check_vault_targets(targets, Some(namespace), paths)
             .map_err(|m| Denial::new(ReasonCode::SecretTargetFailed, m))
+    }
+
+    /// No resource a `NetbirdPolicy` of the namespace names is removed
+    /// (the reconcile refuses it in NetBird too). An unreadable cluster is
+    /// left to the reconcile.
+    async fn resources_kept(
+        &self,
+        namespace: &str,
+        cr: &api::NetbirdNetwork,
+    ) -> Result<(), Denial<ReasonCode>> {
+        let Some(cluster) = &self.cluster else {
+            return Ok(());
+        };
+        let users = match cluster
+            .network_resource_users(namespace, &cr.name_any())
+            .await
+        {
+            Ok(users) => users,
+            Err(e) => {
+                tracing::warn!(error = %e, "listing the NetbirdPolicies failed");
+                return Ok(());
+            }
+        };
+        check_removed_resources(&cr.spec, cr.status.as_ref(), &users)
+            .map_err(|m| Denial::new(ReasonCode::ResourceInUse, m))
     }
 
     /// One `NetbirdAccountSettings` per `instanceRef` (the reconciler
@@ -381,5 +408,46 @@ mod tests {
         let response = run(cluster, review("NetbirdRoute", "vpn", route)).await;
         assert!(!response.allowed);
         assert_eq!(response.result.reason, "GroupNotAllowed");
+    }
+
+    #[tokio::test]
+    async fn a_network_keeps_the_resources_a_policy_names() {
+        let cluster = Arc::new(FakeCluster::default());
+        cluster.add_resource_user("vpn", "x", "db-access", "db");
+        let state = WebhookState {
+            policies: cluster.clone(),
+            instances: None,
+            cluster: Some(cluster),
+            client: None,
+        };
+        let mut review = review(
+            "NetbirdNetwork",
+            "vpn",
+            serde_json::json!({"resources": [{"name": "web", "address": "10.0.0.2"}]}),
+        );
+        let object = review.request.as_mut().unwrap().object.as_mut().unwrap();
+        object.data["status"] = serde_json::json!({
+            "resources": [{"name": "db", "id": "r1"}, {"name": "web", "id": "r2"}]
+        });
+        let response = weebo_kit_runtime::admission::handle(&state, review.clone())
+            .await
+            .response
+            .unwrap();
+        assert!(!response.allowed);
+        assert_eq!(response.result.reason, "ResourceInUse");
+        assert!(
+            response.result.message.contains("db-access"),
+            "{:?}",
+            response.result
+        );
+
+        // Kept, or never created (no status yet): admitted.
+        let object = review.request.as_mut().unwrap().object.as_mut().unwrap();
+        object.data["status"] = serde_json::json!({});
+        let response = weebo_kit_runtime::admission::handle(&state, review)
+            .await
+            .response
+            .unwrap();
+        assert!(response.allowed, "{:?}", response.result);
     }
 }

@@ -613,3 +613,46 @@ async fn a_networks_parts_are_listed_by_id() {
     };
     assert_eq!(gw.ids(&kind).await.unwrap(), ["r1", "r2"]);
 }
+
+/// What 0.84.1 answers when a resource a policy names is deleted: `200 {}`,
+/// and the rule keeps naming the gone id (docs/spike.md). The reconcile
+/// reads the policies first and refuses (`ResourceInUse`).
+#[tokio::test]
+async fn a_used_resource_is_deleted_and_the_policy_keeps_naming_it() {
+    let (server, gw) = gateway().await;
+    Mock::given(method("DELETE"))
+        .and(path("/api/networks/n1/resources/res1"))
+        .respond_with(ok(json!({})))
+        .mount(&server)
+        .await;
+    let policy = json!({"id": "p1", "name": "print", "description": "", "enabled": true,
+        "source_posture_checks": null, "rules": [{"id": "p1", "name": "r", "description": "",
+        "enabled": true, "action": "accept", "bidirectional": false, "protocol": "all",
+        "sources": [{"id": "g1", "name": "src", "peers_count": 0, "resources_count": 0}],
+        "destinations": null, "destinationResource": {"id": "res1", "type": "host"}}]});
+    Mock::given(method("GET"))
+        .and(path("/api/policies"))
+        .respond_with(ok(json!([policy])))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/policies/p1"))
+        .respond_with(ok(policy))
+        .mount(&server)
+        .await;
+    let kind = Kind::NetworkResource {
+        network: "n1".into(),
+    };
+    gw.delete(&kind, "res1").await.unwrap();
+    assert_eq!(gw.ids(&Kind::Policy).await.unwrap(), ["p1"]);
+    let Some(Object::Policy(read)) = gw.read(&Kind::Policy, "p1").await.unwrap() else {
+        panic!("a policy");
+    };
+    assert_eq!(
+        read.rules[0].destination_resource,
+        Some(ResourceRef {
+            id: "res1".into(),
+            kind: "host".into()
+        })
+    );
+}

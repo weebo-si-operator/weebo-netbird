@@ -42,7 +42,7 @@ spec:
 | `description` | `string` | no | `""` | Free text shown next to the network. |
 | `displayName` | `string` | no |  | The network's name in NetBird. Default: `metadata.name`. |
 | [`instanceRef`](#spec.instanceRef) | `object` | no |  | The instance this object lives on. Without `kind`, the instance is found by name: a cluster-wide operator looks for a cluster-scoped instance first, then for a local instance in this object's namespace; an operator limited to one namespace only uses local instances of the object's namespace. |
-| [`resources`](#spec.resources) | `object[]` | no | `[]` | The addresses the network gives access to. The whole list is owned: a resource removed from it is deleted.<br /><br />Constraints: `maxItems: 64` |
+| [`resources`](#spec.resources) | `object[]` | no | `[]` | The addresses the network gives access to. The whole list is owned: a resource removed from it is deleted, unless a policy still names it (`ResourceInUse`).<br /><br />Constraints: `maxItems: 64` |
 | [`routers`](#spec.routers) | `object[]` | no | `[]` | The peers that route traffic to the resources. The whole list is owned: a router removed from it is deleted.<br /><br />Constraints: `maxItems: 16` |
 
 ### `spec.instanceRef` [#spec.instanceRef]

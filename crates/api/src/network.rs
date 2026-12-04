@@ -31,7 +31,8 @@ pub struct NetbirdNetworkSpec {
     #[serde(default)]
     pub description: String,
     /// The addresses the network gives access to. The whole list is
-    /// owned: a resource removed from it is deleted.
+    /// owned: a resource removed from it is deleted, unless a policy
+    /// still names it (`ResourceInUse`).
     #[serde(default)]
     #[schemars(length(max = 64))]
     pub resources: Vec<NetworkResource>,

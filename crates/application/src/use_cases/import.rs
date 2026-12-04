@@ -636,6 +636,13 @@ impl ClusterReader for Importing<'_> {
             .await?
             .map(with_id_ready))
     }
+    async fn network_resource_users(
+        &self,
+        namespace: &str,
+        network: &str,
+    ) -> Result<Vec<(String, String)>, ClusterError> {
+        self.inner.network_resource_users(namespace, network).await
+    }
     async fn account_settings_on(
         &self,
         instance: &BoundInstance,

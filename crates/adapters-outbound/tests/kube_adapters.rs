@@ -426,4 +426,27 @@ async fn kube_adapters_read_instances_secrets_and_claims() {
     assert!(!admins.ready);
     assert!(reader.network(NS, "absent").await.unwrap().is_none());
     assert!(reader.policies().await.unwrap().is_empty());
+
+    // The policies naming a network's resources.
+    create::<api::NetbirdPolicy>(
+        &client,
+        serde_json::json!({
+            "apiVersion": "netbird.weebo.io/v1alpha1", "kind": "NetbirdPolicy",
+            "metadata": {"name": "db-access", "namespace": NS},
+            "spec": {"rules": [{"name": "r", "sources": [{"name": "devs"}],
+                "destinationResource": {"network": "home", "resource": "db"}}]}
+        }),
+    )
+    .await;
+    assert_eq!(
+        reader.network_resource_users(NS, "home").await.unwrap(),
+        [("db-access".to_string(), "db".to_string())]
+    );
+    assert!(
+        reader
+            .network_resource_users(NS, "other")
+            .await
+            .unwrap()
+            .is_empty()
+    );
 }

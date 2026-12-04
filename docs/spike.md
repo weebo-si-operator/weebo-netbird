@@ -43,7 +43,7 @@ answers below.
 | Route | `network` and `domains` together → `422`; a domain route reads back a placeholder network `192.0.2.0/32`; `network_id` is 1–40 chars. |
 | NameserverGroup | Names unique, case-insensitive. |
 | DNS settings | `PUT {}` → `404`: the body must carry `disabled_management_groups`. |
-| Network | Resource names unique **per account**, not per network. A host address reads back normalized (`10.0.0.1` → `10.0.0.1/32`; drift compares normalized). Deleting a network cascades its resources and routers. |
+| Network | Resource names unique **per account**, not per network. A host address reads back normalized (`10.0.0.1` → `10.0.0.1/32`; drift compares normalized). Deleting a network cascades its resources and routers. **A resource a policy uses is deleted anyway** (checked 2026-12-04): `DELETE /api/networks/{id}/resources/{rid}` → `200 {}` while a rule names it as `destinationResource` or `sourceResource`, and so does deleting the whole network; the rule keeps the gone id (`GET /api/policies/{id}` still shows it), and NetBird accepts a `PUT`/`POST` of a policy naming an unknown resource id. The operator checks the policies itself first (`ResourceInUse`). |
 | IdentityProvider (Q2) | `client_secret` is never returned (**Q2 settled**); a `PUT` without it is accepted and keeps it. The issuer must be `https` and reachable at creation. |
 
 ## Rate limiting (Q2)

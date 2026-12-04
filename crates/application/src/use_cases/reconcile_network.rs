@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use api::network::NetbirdNetwork;
 use api::status::NamedId;
 use domain::allow_list;
+use domain::error::ReasonCode;
 use domain::model::{Kind, Network, NetworkResource, NetworkRouter, Object, canonical_address};
 use domain::{Drift, Failure, RemoteWrite};
 
@@ -84,6 +85,42 @@ async fn record_parts(env: &Env<'_>, field: &str, list: Option<&[NamedId]>) -> R
         .map_err(super::cluster_failure)
 }
 
+/// The first NetBird policy whose rules name one of `ids` (network
+/// resource ids) as `sourceResource` or `destinationResource`, as
+/// `(resource id, policy name)`. NetBird 0.84.1 deletes such a resource
+/// and leaves the rule naming nothing (docs/spike.md): the operator
+/// refuses to instead (`ResourceInUse`).
+async fn used_resource(
+    env: &Env<'_>,
+    ids: &[&String],
+) -> Result<Option<(String, String)>, Failure> {
+    if ids.is_empty() {
+        return Ok(None);
+    }
+    for pid in env.gateway.ids(&Kind::Policy).await? {
+        let Some(Object::Policy(p)) = env.gateway.read(&Kind::Policy, &pid).await? else {
+            continue;
+        };
+        let named = (p.rules.iter())
+            .flat_map(|r| [&r.source_resource, &r.destination_resource])
+            .flatten()
+            .find(|r| ids.contains(&&r.id));
+        if let Some(r) = named {
+            return Ok(Some((r.id.clone(), p.name)));
+        }
+    }
+    Ok(None)
+}
+
+fn in_use(resource: &str, policy: &str) -> Failure {
+    Failure::new(
+        ReasonCode::ResourceInUse,
+        format!(
+            "network resource {resource:?} is used by the NetBird policy {policy:?}: remove it from the policy first"
+        ),
+    )
+}
+
 async fn sync_all(cr: &NetbirdNetwork, env: &Env<'_>, parts: &mut Parts) -> Result<(), Failure> {
     let s = &cr.spec;
     let network = Network {
@@ -144,6 +181,12 @@ async fn sync_all(cr: &NetbirdNetwork, env: &Env<'_>, parts: &mut Parts) -> Resu
         if synced.write == Some(RemoteWrite::Created) {
             record_parts(env, "resources", parts.resources.as_deref()).await?;
         }
+    }
+    if let Some((used, policy)) = used_resource(env, &old.values().collect::<Vec<_>>()).await? {
+        let name =
+            (old.iter().find(|(_, id)| **id == used)).map_or(used.clone(), |(n, _)| n.clone());
+        parts.resources = Some(known(&resources, &old));
+        return Err(in_use(&name, &policy));
     }
     while let Some((name, gone)) = old.pop_first() {
         if let Err(f) = delete(env.gateway, &resource_kind, &gone).await {
@@ -249,7 +292,21 @@ impl Reconcile for NetbirdNetwork {
         parts.record(outcome)
     }
 
+    /// NetBird deletes the network's resources with it: refused while a
+    /// policy names one (`ResourceInUse`), as for a single resource.
     async fn cleanup(&self, env: &Env<'_>) -> Result<Option<String>, Failure> {
+        let recorded = (self.status.iter()).flat_map(|s| &s.resources);
+        if self.spec.deletion_policy == api::common::DeletionPolicy::Delete
+            && recorded_id(self.status.as_ref()).is_some()
+            && let Some((used, policy)) =
+                used_resource(env, &recorded.clone().map(|r| &r.id).collect::<Vec<_>>()).await?
+        {
+            let name = recorded
+                .into_iter()
+                .find(|r| r.id == used)
+                .map_or(used, |r| r.name.clone());
+            return Err(in_use(&name, &policy));
+        }
         cleanup_one(
             env,
             &Kind::Network,
@@ -394,5 +451,78 @@ mod tests {
         cr.spec.routers.pop();
         cr.reconcile(&world.env()).await;
         assert_eq!(recorded_status(&world).routers.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_resource_a_policy_names_is_not_deleted() {
+        use domain::model::{Action, Policy, PolicyRule, Protocol, ResourceRef};
+        let world = World::default();
+        let mut cr = network(
+            "home",
+            serde_json::json!({"resources": [
+                {"name": "nas", "address": "192.168.1.10"},
+                {"name": "printer", "address": "192.168.1.20"}
+            ]}),
+        );
+        world.gateway.seed(
+            Kind::Policy,
+            Object::Policy(Policy {
+                name: "other".into(),
+                description: String::new(),
+                enabled: true,
+                rules: Vec::new(),
+            }),
+        );
+        cr.reconcile(&world.env()).await;
+        cr.status = Some(recorded_status(&world));
+        let printer = cr.status.as_ref().unwrap().resources[1].id.clone();
+        world.gateway.seed(
+            Kind::Policy,
+            Object::Policy(Policy {
+                name: "print".into(),
+                description: String::new(),
+                enabled: true,
+                rules: vec![PolicyRule {
+                    name: "r".into(),
+                    description: String::new(),
+                    enabled: true,
+                    action: Action::Accept,
+                    bidirectional: false,
+                    protocol: Protocol::All,
+                    ports: Vec::new(),
+                    port_ranges: Vec::new(),
+                    sources: vec!["g".into()],
+                    destinations: Vec::new(),
+                    source_resource: None,
+                    destination_resource: Some(ResourceRef {
+                        id: printer.clone(),
+                        kind: "host".into(),
+                    }),
+                    authorized_groups: Default::default(),
+                }],
+            }),
+        );
+        cr.spec.resources.pop();
+        let outcome = cr.reconcile(&world.env()).await;
+        assert_eq!(outcome.reason(), ReasonCode::ResourceInUse);
+        let message = outcome.ready.unwrap_err().message;
+        assert!(
+            message.contains(r#""printer""#) && message.contains(r#""print""#),
+            "{message}"
+        );
+        assert!(world.gateway.object(&printer).is_some());
+        let kept: Vec<NamedId> =
+            serde_json::from_value(outcome.status["resources"].clone()).unwrap();
+        assert_eq!(kept.len(), 2, "still recorded");
+
+        // Nor the whole network, its resources going with it.
+        let cleanup = cr.cleanup(&world.env()).await.unwrap_err();
+        assert_eq!(cleanup.reason, ReasonCode::ResourceInUse);
+        assert!(
+            world
+                .gateway
+                .object(cr.status.as_ref().unwrap().remote_id.as_ref().unwrap())
+                .is_some()
+        );
     }
 }

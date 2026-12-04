@@ -79,6 +79,13 @@ weebo_kit_domain::reason_codes! {
         /// The finalizer can't delete a group NetBird still uses (a route,
         /// a policy, a setup key…): retried until it is released.
         GroupInUse,
+        /// A network resource a NetBird policy still names as its
+        /// `sourceResource` or `destinationResource`: not deleted (NetBird
+        /// would delete it and leave the rule pointing at nothing), kept in
+        /// `status.resources` and retried until no policy uses it. The
+        /// webhook refuses a `NetbirdNetwork` update removing a resource a
+        /// `NetbirdPolicy` of its namespace names.
+        ResourceInUse,
         /// A `peer` reference names no NetBird peer.
         PeerNotFound,
         /// A `peer` reference names several NetBird peers.

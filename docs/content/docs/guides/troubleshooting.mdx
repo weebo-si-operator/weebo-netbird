@@ -62,6 +62,7 @@ instance isn't `Ready`: fix the instance first, the rest follows.
 | `CreateUnconfirmed` | A create got no answer (`NetbirdUnavailable`) and NetBird now has an object of that exact name no CR records: probably the one just created. Never adopted | Import it (`netbird.weebo.io/import-pending: "<id>"`, [Importing](/docs/importing)) or delete it in NetBird; the message names its id |
 | `PeerChanged` | The `peer` name of a route or network router now resolves to another peer than the one recorded in `status.peers` (the device was replaced, or another took its hostname) | If the new peer is the right one, annotate `netbird.weebo.io/allow-disruptive-update: "true"` |
 | `GroupInUse` | Deleting a group something still uses: remove the user (route, policy, setup key…); retried |
+| `ResourceInUse` | Removing a network resource (or deleting its network) while a NetBird policy names it as `sourceResource`/`destinationResource`: NetBird would delete it and leave the rule pointing at nothing. The webhook refuses the `NetbirdNetwork` update naming the `NetbirdPolicy`; the reconcile and the finalizer keep the resource and retry. Remove it from the policy first |
 | `InvalidSpec` | The spec can't be applied (a bad CIDR, ports with protocol `All`…): fix the spec |
 
 ## Setup keys

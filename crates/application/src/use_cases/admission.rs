@@ -110,6 +110,26 @@ pub fn check_network(spec: &NetbirdNetworkSpec) -> Result<(), String> {
     Ok(())
 }
 
+/// A resource recorded in `status.resources` but gone from the spec that
+/// a `NetbirdPolicy` still names (`users`: `(policy, resource)`): NetBird
+/// would delete it and leave the policy's rule pointing at nothing.
+pub fn check_removed_resources(
+    spec: &NetbirdNetworkSpec,
+    status: Option<&api::status::Status>,
+    users: &[(String, String)],
+) -> Result<(), String> {
+    let removed = |name: &String| {
+        status.is_some_and(|s| s.resources.iter().any(|r| &r.name == name))
+            && !spec.resources.iter().any(|r| &r.name == name)
+    };
+    match users.iter().find(|(_, resource)| removed(resource)) {
+        Some((policy, resource)) => Err(format!(
+            "resource {resource:?} is still used by NetbirdPolicy {policy:?}: remove it from the policy first"
+        )),
+        None => Ok(()),
+    }
+}
+
 pub fn check_setup_key(spec: &NetbirdSetupKeySpec) -> Result<(), String> {
     if spec.secret_targets.iter().any(|t| t.key.is_empty()) {
         return Err("a secret target's key can't be empty".into());

@@ -435,6 +435,9 @@ pub struct FakeCluster {
     policies: Mutex<Vec<Vec<NamespaceRule>>>,
     /// `(kind, remote id)` → the CRs claiming it.
     claims: Mutex<BTreeMap<(String, String), Vec<String>>>,
+    /// `(namespace, network, policy, resource)`: a `NetbirdPolicy` naming
+    /// a network resource.
+    resource_users: Mutex<Vec<[String; 4]>>,
 }
 
 impl Default for FakeCluster {
@@ -450,6 +453,7 @@ impl Default for FakeCluster {
             secret_manager: Mutex::default(),
             policies: Mutex::default(),
             claims: Mutex::default(),
+            resource_users: Mutex::default(),
         }
     }
 }
@@ -538,6 +542,15 @@ impl FakeCluster {
             .push(owner.into());
     }
 
+    /// The `NetbirdPolicy` `policy` of `namespace` names `resource` of
+    /// the network `network`.
+    pub fn add_resource_user(&self, namespace: &str, network: &str, policy: &str, resource: &str) {
+        self.resource_users
+            .lock()
+            .unwrap()
+            .push([namespace, network, policy, resource].map(str::to_string));
+    }
+
     pub fn set_policies(&self, policies: Vec<Vec<NamespaceRule>>) {
         *self.policies.lock().unwrap() = policies;
     }
@@ -560,6 +573,21 @@ impl ClusterReader for FakeCluster {
             .unwrap()
             .get(&(namespace.to_string(), name.to_string()))
             .cloned())
+    }
+
+    async fn network_resource_users(
+        &self,
+        namespace: &str,
+        network: &str,
+    ) -> Result<Vec<(String, String)>, ClusterError> {
+        Ok(self
+            .resource_users
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|[ns, net, ..]| ns == namespace && net == network)
+            .map(|[.., policy, resource]| (policy.clone(), resource.clone()))
+            .collect())
     }
 
     async fn account_settings_on(

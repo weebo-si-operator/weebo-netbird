@@ -62,7 +62,7 @@
     },
     "resources": {
       "default": [],
-      "description": "The addresses the network gives access to. The whole list is\nowned: a resource removed from it is deleted.",
+      "description": "The addresses the network gives access to. The whole list is\nowned: a resource removed from it is deleted, unless a policy\nstill names it (`ResourceInUse`).",
       "items": {
         "properties": {
           "address": {

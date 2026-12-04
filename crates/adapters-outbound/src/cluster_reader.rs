@@ -185,6 +185,26 @@ impl ClusterReader for KubeClusterReader {
         Ok(Some(state))
     }
 
+    async fn network_resource_users(
+        &self,
+        namespace: &str,
+        network: &str,
+    ) -> Result<Vec<(String, String)>, ClusterError> {
+        let api: Api<NetbirdPolicy> = Api::namespaced(self.client.clone(), namespace);
+        let policies = api.list(&ListParams::default()).await.map_err(kube_error)?;
+        Ok(policies
+            .items
+            .iter()
+            .flat_map(|p| {
+                (p.spec.rules.iter())
+                    .flat_map(|r| [&r.source_resource, &r.destination_resource])
+                    .flatten()
+                    .filter(|r| r.network == network)
+                    .map(|r| (p.name_any(), r.resource.clone()))
+            })
+            .collect())
+    }
+
     /// Every instance on the same NetBird server counts (one account per
     /// server). shortcut: counts the CRs whose status records an instance:
     /// two created at once both apply until the webhook's one-per-instance

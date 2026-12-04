@@ -77,7 +77,9 @@ or keep Argo CD from pruning them
 (`argocd.argoproj.io/sync-options: Prune=false` on the object).
 
 A `NetbirdGroup` still used by something in NetBird can't be deleted: the
-finalizer retries with `GroupInUse` until it is released. A cleanup that
+finalizer retries with `GroupInUse` until it is released. Likewise a
+`NetbirdNetwork` whose resources a NetBird policy still names
+(`ResourceInUse`): delete or change the policy first. A cleanup that
 fails (instance unreachable, token refused) keeps the CR in `Terminating`
 and records a `Warning` Event with action `Cleanup`. A `NetbirdInstance`
 has no finalizer: delete the CRs bound to it **before** the instance,

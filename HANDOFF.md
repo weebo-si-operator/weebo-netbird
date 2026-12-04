@@ -166,7 +166,20 @@ D27 masked prefix, rate-limit answer, each kind's CRUD.
   `DisruptiveUpdateRefused`, `SecretTargetFailed`,
   `SetupKeyValueMismatch`, `SetupKeyRotated`, `SetupKeyUnusable`, `TokenRotated`,
   `InstanceNotReady`, `TokenRotationRefused`, `InsecureConnection`, `PeerChanged`,
-  `CreateUnconfirmed`.
+  `CreateUnconfirmed`, `ResourceInUse`.
+- Network resources a policy names (NetBird 0.84.1 deletes them anyway and
+  leaves the rule naming a gone id, `docs/spike.md`): the reconcile reads
+  NetBird's policies before deleting a removed resource, and the finalizer
+  before deleting the network (`ResourceInUse`, kept in `status.resources`,
+  retried); the webhook refuses a `NetbirdNetwork` update dropping a
+  resource recorded in its status that a `NetbirdPolicy` of the namespace
+  names (`ClusterReader::network_resource_users`). shortcut: the webhook
+  sees only the new object, so once such a removal slipped through (the
+  policy added after it), any update of the network is refused until the
+  policy lets go.
+- Network resources and routers are recorded in the status (through
+  `env.status`) right after each create and each delete, not only with the
+  final patch.
 - **D11 (token)**: without a recorded id, the token in use is the one
   stamped last only when no other token of the service user was used
   within a minute of it (a shared service user: `TokenRotationRefused`,
