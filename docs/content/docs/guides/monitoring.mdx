@@ -34,16 +34,17 @@ From the kit, for every kind (labels and queries in
 | `weebo_netbird_webhook_decisions_total{kind,result}` | Admission decisions |
 | `weebo_netbird_leader` | `1` on the replica holding the Lease |
 
-**As of v0.1.2**, the operator also exports:
+Since v0.1.2, the operator also exports:
 
 | Metric | What |
 | --- | --- |
-| `weebo_netbird_requests_total{operation,result}` | Calls to the NetBird API, by operation and outcome |
-| `weebo_netbird_token_expiry_timestamp_seconds{instance}` | Expiry of the token each instance uses, as a Unix timestamp |
+| `weebo_netbird_netbird_requests_total{operation,result}` | Calls to the NetBird API. `result`: `ok`, `not_found`, `refused`, `rejected`, `rate_limited`, `unavailable`, `error`. A retried `429` counts each attempt |
+| `weebo_netbird_netbird_request_duration_seconds{operation}` | NetBird API call duration (histogram), waiting for a slot included |
+| `weebo_netbird_token_expiry_timestamp_seconds{kind,netbird_instance}` | Expiry of the token each instance uses, as a Unix timestamp. `netbird_instance` is `<name>` (`NetbirdInstance`) or `<namespace>/<name>` (`NetbirdLocalInstance`) |
 
-They don't exist in v0.1.1 and earlier. Check the exact names and label
-values on a v0.1.2 replica (`curl …:9090/metrics`) before relying on the
-rules below.
+Calls to one NetBird server are capped at `netbirdMaxInflight` (default 8)
+at once, whatever the number of instances pointing at it; a `429` pauses
+every call to that server and is retried after 1, 2, then 4 s.
 
 ## Built-in alerts
 
@@ -59,45 +60,19 @@ to drop them, `additionalRules` to add yours). They select the scrape job
 | `WeeboNetbirdReconcileErrors` | More than 10 % of a kind's reconciles fail over 15 min (`prometheusRule.reconcileErrorRatio`) | warning |
 | `WeeboNetbirdReconcileSlow` | p99 reconcile of a kind above 60 s for 30 min | info |
 | `WeeboNetbirdRepeatedDrift` | A kind is rewritten for drift more than 3 times in 30 min: usually a comparison to fix, not a real drift (`prometheusRule.repeatedDrift.enabled`) | warning |
+| `WeeboNetbirdNetbirdApiErrors` | More than 20 % of an operation's NetBird calls end `unavailable`, `rate_limited` or `error` for 15 min | warning |
+| `WeeboNetbirdTokenExpiringSoon` | The token of an instance expires in less than 14 days, for 1 h: the renewal failed, was refused (`TokenRotationRefused`) or is off | warning |
 
-## NetBird API and token alerts (v0.1.2)
+## Token expiry
 
-Add these through `prometheusRule.additionalRules` once you run v0.1.2:
-
-```yaml
-prometheusRule:
-  enabled: true
-  additionalRules:
-    - alert: WeeboNetbirdApiErrors
-      expr: |
-        sum by (operation) (rate(weebo_netbird_requests_total{result!="success"}[15m]))
-          /
-        sum by (operation) (rate(weebo_netbird_requests_total[15m]))
-          > 0.2
-      for: 15m
-      labels: { severity: warning }
-      annotations:
-        summary: "NetBird API calls failing for {{ $labels.operation }}"
-        description: "Check the NetbirdInstance's Ready reason (NetbirdUnavailable, TokenRejected, RateLimited)."
-    - alert: WeeboNetbirdTokenExpiresSoon
-      expr: weebo_netbird_token_expiry_timestamp_seconds - time() < 14 * 86400
-      for: 1h
-      labels: { severity: warning }
-      annotations:
-        summary: "The operator's NetBird token of {{ $labels.instance }} expires in less than 14 days"
-        description: "Rotation failed or is disabled: see the instance's TokenExpiringSoon condition, or write a new PAT into the token Secret."
-    - alert: WeeboNetbirdTokenExpired
-      expr: weebo_netbird_token_expiry_timestamp_seconds - time() < 0
-      labels: { severity: critical }
-      annotations:
-        summary: "The operator's NetBird token of {{ $labels.instance }} has expired"
-```
-
-Adjust `result!="success"` to the label values your version exports. With
-rotation on, the token is renewed 30 days before expiry (`renewBefore`):
-the 14-day alert only fires when that renewal kept failing. Without the
-v0.1.2 metric, the same signal is the advisory condition
-`TokenExpiringSoon` on the instance (a `Normal` Event of that reason).
+With rotation on, the token is renewed 30 days before expiry
+(`renewBefore`): `WeeboNetbirdTokenExpiringSoon` only fires when that
+renewal kept failing or was refused. The instance tells why through its
+advisory conditions `TokenExpiringSoon` and `TokenRotationRefused` (a
+token Secret managed by GitOps, a service user shared with another
+consumer, an expiry NetBird returned unreadable). Once the token expires,
+every CR bound to the instance fails `TokenRejected`: write a new PAT into
+the token Secret.
 
 ## Useful queries
 

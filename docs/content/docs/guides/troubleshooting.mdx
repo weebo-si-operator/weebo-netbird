@@ -28,6 +28,8 @@ instance isn't `Ready`: fix the instance first, the rest follows.
 | `UnsupportedNetbirdVersion` | NetBird runs a version outside 0.84.x | Roll NetBird back to 0.84.x, or wait for an operator release supporting the new minor ([Operations](/docs/guides/operations#netbird-server-upgrades)) |
 | `RateLimited` | NetBird answered 429 | Retried with a backoff; raise `NB_API_RATE_LIMITING_*` on the server |
 | `TokenExpiringSoon` (advisory) | Expiry within 14 days and renewal failed or is off | Read the instance's `Ready` message (it says why the renewal failed: no service user `weebo-netbird-operator`, token not one of its own…) or renew by hand |
+| `TokenRotationRefused` (advisory) | The operator won't renew the token: the token Secret is managed by something else (an owner, a foreign `app.kubernetes.io/managed-by`, Argo CD or Flux tracking), the service user has other tokens used at the same time, or NetBird's expiry date didn't parse | Let the operator own the Secret (or turn `tokenRotation.enabled` off and renew by hand), give the operator a service user of its own; `WeeboNetbirdTokenExpiringSoon` fires 14 days before expiry |
+| `InsecureConnection` (advisory) | `spec.url` is `http://` or `tls.insecureSkipVerify` is on, towards a host outside the cluster: the PAT travels unprotected | Use `https://` and `tls.caSecretRef` for a private CA |
 
 ## Binding to an instance
 
@@ -57,6 +59,8 @@ instance isn't `Ready`: fix the instance first, the rest follows.
 | `RemoteObjectClaimed` | The importer was asked to bind a CR to an object another CR already owns |
 | `RemoteError` | NetBird refused the write (400/422) or failed: its message says why |
 | `AccountSettingsConflict` | A second `NetbirdAccountSettings` for the same instance: keep one (the oldest wins) |
+| `CreateUnconfirmed` | A create got no answer (`NetbirdUnavailable`) and NetBird now has an object of that exact name no CR records: probably the one just created. Never adopted | Import it (`netbird.weebo.io/import-pending: "<id>"`, [Importing](/docs/importing)) or delete it in NetBird; the message names its id |
+| `PeerChanged` | The `peer` name of a route or network router now resolves to another peer than the one recorded in `status.peers` (the device was replaced, or another took its hostname) | If the new peer is the right one, annotate `netbird.weebo.io/allow-disruptive-update: "true"` |
 | `GroupInUse` | Deleting a group something still uses: remove the user (route, policy, setup key…); retried |
 | `InvalidSpec` | The spec can't be applied (a bad CIDR, ports with protocol `All`…): fix the spec |
 
@@ -67,6 +71,7 @@ instance isn't `Ready`: fix the instance first, the rest follows.
 | `DisruptiveUpdateRefused` | The change needs a new key: annotate `netbird.weebo.io/allow-disruptive-update: "true"` ([Operations](/docs/guides/operations#disruptive-setup-key-changes)) |
 | `SecretTargetFailed` | A target couldn't be written: a Secret another owner holds, a Vault path outside `<pathPrefix>/<namespace>/`, Vault unreachable or its policy too narrow |
 | `SetupKeyValueMismatch` | A target holds a value that isn't this key (swapped paths, wrong id at import). Nothing is rotated on its own: fix the target, or set a new `netbird.weebo.io/rotate-secret` nonce to issue a new key |
+| `SetupKeyUnusable` (advisory) | NetBird reports the key `expired` or `overused` (a one-off key already used): it still matches the spec but enrols nothing | Annotate `netbird.weebo.io/rotate-secret` with a new value, or raise `expiresIn`/`usageLimit` |
 
 ## The webhook is down
 
