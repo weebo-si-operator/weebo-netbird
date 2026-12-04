@@ -11,7 +11,7 @@ use domain::allow_list;
 use domain::error::ReasonCode;
 use domain::model::{
     Action, Kind, Nameserver, NameserverGroup, Object, Policy, PolicyRule, Protocol, ResourceRef,
-    Route,
+    Route, canonical_cidr, canonical_domain, canonical_ip,
 };
 
 use super::admission::{
@@ -183,8 +183,8 @@ impl Reconcile for NetbirdRoute {
                 enabled: s.enabled,
                 peer,
                 peer_groups: g.ids(&s.peer_groups).await?,
-                network: s.network.clone().unwrap_or_default(),
-                domains: s.domains.clone(),
+                network: s.network.as_deref().map(canonical_cidr).unwrap_or_default(),
+                domains: s.domains.iter().map(|d| canonical_domain(d)).collect(),
                 metric: s.metric,
                 masquerade: s.masquerade,
                 groups: g.ids(&s.groups).await?,
@@ -246,14 +246,14 @@ impl Reconcile for NetbirdNameserverGroup {
                     .nameservers
                     .iter()
                     .map(|n| Nameserver {
-                        ip: n.ip.clone(),
+                        ip: canonical_ip(&n.ip),
                         port: n.port,
                     })
                     .collect(),
                 enabled: s.enabled,
                 groups: Groups::new(env).ids(&s.groups).await?,
                 primary: s.primary,
-                domains: s.domains.clone(),
+                domains: s.domains.iter().map(|d| canonical_domain(d)).collect(),
                 search_domains_enabled: s.search_domains_enabled,
             };
             sync_own(
@@ -428,5 +428,68 @@ mod tests {
             other_kind.reconcile(&world.env()).await.reason(),
             ReasonCode::NamespaceNotAllowed
         );
+    }
+
+    fn route_policy() -> Vec<Vec<NamespaceRule>> {
+        vec![vec![
+            serde_json::from_value(serde_json::json!({
+                "namespaces": ["vpn"], "allowedKinds": ["NetbirdRoute", "NetbirdNameserverGroup"],
+                "allowedGroups": ["all"], "allowedPeers": ["gw"]
+            }))
+            .unwrap(),
+        ]]
+    }
+
+    #[tokio::test]
+    async fn non_canonical_values_are_sent_canonical_and_stay_in_sync() {
+        let world = World::default();
+        world.cluster.add_group("all", "g-all");
+        world.gateway.add_peer("p1", "gw");
+        world.cluster.set_policies(route_policy());
+        let mut cr = route(
+            "lan",
+            serde_json::json!({
+                "network": "10.0.0.5/24", "peer": "gw", "groups": [{"name": "all"}]
+            }),
+        );
+        let outcome = cr.reconcile(&world.env()).await;
+        assert_eq!(
+            outcome.reason(),
+            ReasonCode::Reconciled,
+            "{:?}",
+            outcome.ready
+        );
+        let id = outcome.remote_id.unwrap();
+        let Some(Object::Route(r)) = world.gateway.object(&id) else {
+            panic!("no route");
+        };
+        assert_eq!(r.network, "10.0.0.0/24");
+        cr.status = Some(api::status::Status {
+            remote_id: Some(id),
+            ..Default::default()
+        });
+        assert!(cr.reconcile(&world.env()).await.write.is_none());
+
+        let ns = nameserver_group(
+            "dns",
+            serde_json::json!({
+                "nameservers": [{"ip": "2001:DB8:0::53"}], "domains": ["Corp.Example."],
+                "groups": [{"name": "all"}]
+            }),
+        );
+        let outcome = ns.reconcile(&world.env()).await;
+        assert_eq!(
+            outcome.reason(),
+            ReasonCode::Reconciled,
+            "{:?}",
+            outcome.ready
+        );
+        let Some(Object::NameserverGroup(n)) =
+            world.gateway.object(outcome.remote_id.as_deref().unwrap())
+        else {
+            panic!("no nameserver group");
+        };
+        assert_eq!(n.domains, ["corp.example"]);
+        assert_eq!(n.nameservers[0].ip, "2001:db8::53");
     }
 }

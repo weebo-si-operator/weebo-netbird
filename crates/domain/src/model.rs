@@ -505,6 +505,61 @@ fn host_cidr(address: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
+/// A CIDR as NetBird stores it: host bits cleared, the address in its
+/// canonical form (`10.0.0.5/24` → `10.0.0.0/24`, `fd00:0::/64` →
+/// `fd00::/64`). Sent and compared in this form, a CR written otherwise
+/// never drifts forever. Anything else is returned as is.
+pub fn canonical_cidr(value: &str) -> String {
+    let Some((ip, len)) = value.split_once('/') else {
+        return value.to_string();
+    };
+    let (Ok(ip), Ok(len)) = (ip.parse::<std::net::IpAddr>(), len.parse::<u32>()) else {
+        return value.to_string();
+    };
+    let ip = match ip {
+        std::net::IpAddr::V4(v4) => {
+            let mask = u32::MAX
+                .checked_shl(32_u32.saturating_sub(len))
+                .unwrap_or(0);
+            std::net::IpAddr::from(std::net::Ipv4Addr::from(u32::from(v4) & mask))
+        }
+        std::net::IpAddr::V6(v6) => {
+            let mask = u128::MAX
+                .checked_shl(128_u32.saturating_sub(len))
+                .unwrap_or(0);
+            std::net::IpAddr::from(std::net::Ipv6Addr::from(u128::from(v6) & mask))
+        }
+    };
+    format!("{ip}/{len}")
+}
+
+/// A domain as DNS compares it: lowercase, no trailing dot.
+pub fn canonical_domain(value: &str) -> String {
+    value
+        .strip_suffix('.')
+        .unwrap_or(value)
+        .to_ascii_lowercase()
+}
+
+/// An IP in its canonical form; anything else as is.
+pub fn canonical_ip(value: &str) -> String {
+    value
+        .parse::<std::net::IpAddr>()
+        .map_or_else(|_| value.to_string(), |ip| ip.to_string())
+}
+
+/// A network resource's address in canonical form: a CIDR, an IP or a
+/// domain.
+pub fn canonical_address(value: &str) -> String {
+    if value.contains('/') {
+        canonical_cidr(value)
+    } else if value.parse::<std::net::IpAddr>().is_ok() {
+        canonical_ip(value)
+    } else {
+        canonical_domain(value)
+    }
+}
+
 /// The type NetBird gives a network resource from its address: `host` (an
 /// IP, or a /32 or /128), `subnet` (a CIDR) or `domain`.
 pub fn resource_type(address: &str) -> &'static str {
@@ -695,6 +750,22 @@ mod tests {
             drift(&Object::Route(route()), &Object::Route(skip)).fields(),
             ["skipAutoApply"]
         );
+    }
+
+    #[test]
+    fn values_are_put_in_the_form_netbird_stores() {
+        assert_eq!(canonical_cidr("10.0.0.5/24"), "10.0.0.0/24");
+        assert_eq!(canonical_cidr("10.0.0.5/32"), "10.0.0.5/32");
+        assert_eq!(canonical_cidr("10.1.2.3/0"), "0.0.0.0/0");
+        assert_eq!(canonical_cidr("FD00:0:0::1/64"), "fd00::/64");
+        assert_eq!(canonical_cidr("::1/128"), "::1/128");
+        assert_eq!(canonical_cidr("not a cidr"), "not a cidr");
+        assert_eq!(canonical_domain("Example.COM."), "example.com");
+        assert_eq!(canonical_domain("*.Example.com"), "*.example.com");
+        assert_eq!(canonical_ip("2001:DB8:0::1"), "2001:db8::1");
+        assert_eq!(canonical_address("192.168.1.10"), "192.168.1.10");
+        assert_eq!(canonical_address("192.168.1.10/16"), "192.168.0.0/16");
+        assert_eq!(canonical_address("NAS.lan."), "nas.lan");
     }
 
     #[test]

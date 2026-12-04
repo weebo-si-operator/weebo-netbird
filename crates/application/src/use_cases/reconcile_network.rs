@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use api::network::NetbirdNetwork;
 use api::status::NamedId;
 use domain::allow_list;
-use domain::model::{Kind, Network, NetworkResource, NetworkRouter, Object};
+use domain::model::{Kind, Network, NetworkResource, NetworkRouter, Object, canonical_address};
 use domain::{Drift, Failure, RemoteWrite};
 
 use super::admission::{check_network, groups_of_network, peers_of_network};
@@ -106,7 +106,7 @@ async fn sync_all(cr: &NetbirdNetwork, env: &Env<'_>, parts: &mut Parts) -> Resu
         let desired = NetworkResource {
             name: r.name.clone(),
             description: r.description.clone(),
-            address: r.address.clone(),
+            address: canonical_address(&r.address),
             enabled: r.enabled,
             groups: groups.ids(&r.groups).await?,
         };
