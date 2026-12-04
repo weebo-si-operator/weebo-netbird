@@ -206,6 +206,7 @@ fn setup_key_of(k: m::SetupKey) -> SetupKey {
         auto_groups: k.auto_groups.0,
         revoked: k.revoked,
         prefix: Some(k.key),
+        state: Some(k.state).filter(|s| !s.is_empty()),
     }
 }
 

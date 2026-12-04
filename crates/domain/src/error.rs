@@ -100,6 +100,11 @@ weebo_kit_domain::reason_codes! {
         /// (a swapped path, an import with the wrong `remoteId`). Nothing
         /// is rotated: `rotate-secret` decides.
         SetupKeyValueMismatch,
+        /// The setup key can no longer register a peer: expired (past
+        /// `expiresIn`) or used up (a one-off key used, a reusable key at
+        /// its `usageLimit`). Advisory: the key still matches the spec, so
+        /// `Ready` stays `True`; annotate `rotate-secret` to issue a new one.
+        SetupKeyUnusable,
         /// The operator's token expires in less than 14 days and its
         /// renewal failed (or is disabled). Advisory.
         TokenExpiringSoon,
@@ -150,6 +155,7 @@ impl ReasonCode {
         match self {
             ReasonCode::Reconciled
             | ReasonCode::TokenExpiringSoon
+            | ReasonCode::SetupKeyUnusable
             | ReasonCode::Created
             | ReasonCode::DriftCorrected
             | ReasonCode::SetupKeyRotated
@@ -171,7 +177,7 @@ mod tests {
     }
 
     #[test]
-    fn only_success_lifecycle_events_and_the_token_warning_are_advisory() {
+    fn only_success_lifecycle_events_and_the_warnings_are_advisory() {
         let advisory: Vec<_> = ReasonCode::ALL
             .iter()
             .filter(|c| c.severity() == Severity::Advisory)
@@ -179,6 +185,7 @@ mod tests {
         let expected = [
             ReasonCode::Reconciled,
             ReasonCode::TokenExpiringSoon,
+            ReasonCode::SetupKeyUnusable,
             ReasonCode::Created,
             ReasonCode::DriftCorrected,
             ReasonCode::SetupKeyRotated,

@@ -29,7 +29,23 @@
           ]
         }
       ],
-      "produces": []
+      "produces": [
+        {
+          "kind": {
+            "group": "",
+            "kind": "Secret"
+          },
+          "each": "status.writtenTargets[]",
+          "name": [
+            "name"
+          ],
+          "namespace": "namespace",
+          "unless": {
+            "path": "backend",
+            "equals": "vault"
+          }
+        }
+      ]
     },
     "NetbirdGroup": {
       "references": [
@@ -47,7 +63,23 @@
           ]
         }
       ],
-      "produces": []
+      "produces": [
+        {
+          "kind": {
+            "group": "",
+            "kind": "Secret"
+          },
+          "each": "status.writtenTargets[]",
+          "name": [
+            "name"
+          ],
+          "namespace": "namespace",
+          "unless": {
+            "path": "backend",
+            "equals": "vault"
+          }
+        }
+      ]
     },
     "NetbirdIdentityProvider": {
       "references": [
@@ -83,7 +115,23 @@
           ]
         }
       ],
-      "produces": []
+      "produces": [
+        {
+          "kind": {
+            "group": "",
+            "kind": "Secret"
+          },
+          "each": "status.writtenTargets[]",
+          "name": [
+            "name"
+          ],
+          "namespace": "namespace",
+          "unless": {
+            "path": "backend",
+            "equals": "vault"
+          }
+        }
+      ]
     },
     "NetbirdInstance": {
       "references": [
@@ -125,6 +173,21 @@
           "name": [
             "."
           ]
+        },
+        {
+          "kind": {
+            "group": "",
+            "kind": "Secret"
+          },
+          "each": "status.writtenTargets[]",
+          "name": [
+            "name"
+          ],
+          "namespace": "namespace",
+          "unless": {
+            "path": "backend",
+            "equals": "vault"
+          }
         }
       ]
     },
@@ -149,7 +212,23 @@
           ]
         }
       ],
-      "produces": []
+      "produces": [
+        {
+          "kind": {
+            "group": "",
+            "kind": "Secret"
+          },
+          "each": "status.writtenTargets[]",
+          "name": [
+            "name"
+          ],
+          "namespace": "namespace",
+          "unless": {
+            "path": "backend",
+            "equals": "vault"
+          }
+        }
+      ]
     },
     "NetbirdNameserverGroup": {
       "references": [
@@ -167,11 +246,43 @@
           ]
         }
       ],
-      "produces": []
+      "produces": [
+        {
+          "kind": {
+            "group": "",
+            "kind": "Secret"
+          },
+          "each": "status.writtenTargets[]",
+          "name": [
+            "name"
+          ],
+          "namespace": "namespace",
+          "unless": {
+            "path": "backend",
+            "equals": "vault"
+          }
+        }
+      ]
     },
     "NetbirdNamespacePolicy": {
       "references": [],
-      "produces": []
+      "produces": [
+        {
+          "kind": {
+            "group": "",
+            "kind": "Secret"
+          },
+          "each": "status.writtenTargets[]",
+          "name": [
+            "name"
+          ],
+          "namespace": "namespace",
+          "unless": {
+            "path": "backend",
+            "equals": "vault"
+          }
+        }
+      ]
     },
     "NetbirdNetwork": {
       "references": [
@@ -189,7 +300,23 @@
           ]
         }
       ],
-      "produces": []
+      "produces": [
+        {
+          "kind": {
+            "group": "",
+            "kind": "Secret"
+          },
+          "each": "status.writtenTargets[]",
+          "name": [
+            "name"
+          ],
+          "namespace": "namespace",
+          "unless": {
+            "path": "backend",
+            "equals": "vault"
+          }
+        }
+      ]
     },
     "NetbirdPolicy": {
       "references": [
@@ -207,7 +334,23 @@
           ]
         }
       ],
-      "produces": []
+      "produces": [
+        {
+          "kind": {
+            "group": "",
+            "kind": "Secret"
+          },
+          "each": "status.writtenTargets[]",
+          "name": [
+            "name"
+          ],
+          "namespace": "namespace",
+          "unless": {
+            "path": "backend",
+            "equals": "vault"
+          }
+        }
+      ]
     },
     "NetbirdRoute": {
       "references": [
@@ -225,7 +368,23 @@
           ]
         }
       ],
-      "produces": []
+      "produces": [
+        {
+          "kind": {
+            "group": "",
+            "kind": "Secret"
+          },
+          "each": "status.writtenTargets[]",
+          "name": [
+            "name"
+          ],
+          "namespace": "namespace",
+          "unless": {
+            "path": "backend",
+            "equals": "vault"
+          }
+        }
+      ]
     },
     "NetbirdSetupKey": {
       "references": [
@@ -250,6 +409,21 @@
             "kind": "Secret"
           },
           "each": "spec.secretTargets[]",
+          "name": [
+            "name"
+          ],
+          "namespace": "namespace",
+          "unless": {
+            "path": "backend",
+            "equals": "vault"
+          }
+        },
+        {
+          "kind": {
+            "group": "",
+            "kind": "Secret"
+          },
+          "each": "status.writtenTargets[]",
           "name": [
             "name"
           ],

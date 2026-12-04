@@ -18,8 +18,8 @@ use weebo_kit_application::emit;
 
 use super::admission::check_setup_key;
 use super::{
-    Env, Groups, Outcome, Reconcile, delete, enforce, instance_ready, invalid, name_of,
-    namespace_of, policy_names, recorded_id,
+    Env, Groups, Outcome, Reconcile, cluster_failure, delete, enforce, instance_ready, invalid,
+    name_of, namespace_of, policy_names, recorded_id,
 };
 use crate::ports::{SecretOwner, SecretStore};
 
@@ -69,6 +69,7 @@ fn desired(cr: &NetbirdSetupKey, auto_groups: Vec<String>) -> SetupKey {
         auto_groups,
         revoked: s.revoked,
         prefix: None,
+        state: None,
     }
 }
 
@@ -80,10 +81,73 @@ fn retired(cr: &NetbirdSetupKey) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Issues a new key, writes it to every target, then deletes `retired`.
-/// Past the creation, a failure records the new key and the keys left to
-/// delete (`retiredKeyIds`): the next pass [`resume`]s, so no key is ever
-/// left live and untracked.
+/// The targets a value may have been written to (`writtenTargets`).
+fn written(cr: &NetbirdSetupKey) -> Vec<SecretTarget> {
+    cr.status
+        .as_ref()
+        .map(|s| s.written_targets.clone())
+        .unwrap_or_default()
+}
+
+/// `retiredKeyIds` as a status field: `null` drops it.
+fn retired_field(retired: &[String]) -> serde_json::Value {
+    if retired.is_empty() {
+        serde_json::Value::Null
+    } else {
+        retired.into()
+    }
+}
+
+/// Records the current key and the keys left to delete at once, not with
+/// the reconcile's final status: a pass cut short (the pod killed) still
+/// knows every live key.
+async fn record_keys(env: &Env<'_>, id: Option<&str>, retired: &[String]) -> Result<(), Failure> {
+    env.status
+        .record(serde_json::json!({
+            "remoteId": id,
+            "instance": env.instance,
+            "retiredKeyIds": retired_field(retired),
+        }))
+        .await
+        .map_err(cluster_failure)
+}
+
+/// Deletes the value from the targets `writtenTargets` records but the spec
+/// no longer lists, then records the current ones — before any write, so
+/// every target that may hold a value is on record for the finalizer.
+/// Deleted rather than rotated away: the store only deletes this CR's own
+/// value, and the targets kept don't get a new key for it.
+// shortcut: a target re-spelled (its namespace set to the CR's own) counts
+// as dropped: its value is deleted, then re-issued (D26); compare normalized
+// targets if that shows up.
+async fn prune(
+    cr: &NetbirdSetupKey,
+    env: &Env<'_>,
+    store: &dyn SecretStore,
+    targets: &[(SecretTarget, String)],
+) -> Result<(), Failure> {
+    let current: Vec<&SecretTarget> = targets.iter().map(|(t, _)| t).collect();
+    let recorded = written(cr);
+    if recorded.iter().eq(current.iter().copied()) {
+        return Ok(());
+    }
+    let owner = owner(cr);
+    for gone in recorded.iter().filter(|t| !current.contains(t)) {
+        store
+            .delete(gone, &owner)
+            .await
+            .map_err(|e| target_failed(format!("dropped secret target {:?}: {e}", gone.name)))?;
+    }
+    env.status
+        .record(serde_json::json!({ "writtenTargets": current }))
+        .await
+        .map_err(cluster_failure)
+}
+
+/// Issues a new key, records it, writes it to every target, then deletes
+/// `retired`. A write failing once some targets hold the new key records
+/// it with the keys left to delete (`retiredKeyIds`): the next pass
+/// [`resume`]s (D10). When no target took it, it is [`undo`]ne.
 async fn issue(
     cr: &NetbirdSetupKey,
     env: &Env<'_>,
@@ -101,27 +165,28 @@ async fn issue(
         Ok(c) => c,
         Err(e) => return Outcome::failed(e),
     };
+    if let Err(f) = record_keys(env, Some(&created.id), &retired).await {
+        return undo(cr, env, &created.id, f).await;
+    }
     let expiry = |o: Outcome| {
         o.field("keyExpiresIn", cr.spec.expires_in)
             .field("lastRotation", ANNOTATIONS.rotate_nonce(&cr.metadata))
             .wrote(Some(RemoteWrite::Created))
     };
-    let pending = |f: Failure, retired: Vec<String>| {
-        expiry(Outcome::failed(f).field_id(created.id.clone())).field("retiredKeyIds", retired)
-    };
     let Some(value) = created.secret.clone() else {
-        // No target holds it: the next pass issues another and deletes it.
         let failure = Failure::new(ReasonCode::RemoteError, "NetBird returned no key value");
-        let mut retired = retired;
-        retired.push(created.id.clone());
-        return pending(failure, retired);
+        return undo(cr, env, &created.id, failure).await;
     };
     let owner = owner(cr);
-    for (target, key) in targets {
+    for (i, (target, key)) in targets.iter().enumerate() {
         let data = BTreeMap::from([(key.clone(), value.clone())]);
         if let Err(e) = store.write(target, &owner, &data).await {
             let failure = target_failed(format!("secret target {:?}: {e}", target.name));
-            return pending(failure, retired);
+            if i == 0 {
+                return undo(cr, env, &created.id, failure).await;
+            }
+            return expiry(Outcome::failed(failure).field_id(created.id.clone()))
+                .field("retiredKeyIds", retired);
         }
     }
     let name = &desired.name;
@@ -134,6 +199,29 @@ async fn issue(
         None => outcome,
     };
     expiry(delete_retired(env, outcome, &created.id, retired).await)
+}
+
+/// No target took the new key `id`: it is deleted at once and the status
+/// put back as the CR had it, so a pass that keeps failing (Vault down, a
+/// target of another owner) never piles up live keys; a rotation is
+/// retried as a whole. A key it can't delete stays among the retired ones.
+// shortcut: while NetBird refuses deletes too, a re-issue that keeps
+// failing still adds one retired key per pass; bounded by that outage.
+async fn undo(cr: &NetbirdSetupKey, env: &Env<'_>, id: &str, failure: Failure) -> Outcome {
+    let previous = recorded_id(cr.status.as_ref());
+    let mut retired = retired(cr);
+    if delete(env.gateway, &KIND, id).await.is_err() {
+        retired.push(id.to_string());
+    }
+    // A failed record is left to the final status, which carries the same.
+    record_keys(env, previous, &retired).await.ok();
+    let outcome = Outcome::failed(failure)
+        .field("retiredKeyIds", retired_field(&retired))
+        .wrote(Some(RemoteWrite::Created));
+    match previous {
+        Some(p) => outcome.field_id(p.to_string()),
+        None => outcome.field("remoteId", serde_json::Value::Null),
+    }
 }
 
 /// Deletes the `retired` keys; those it could not delete stay recorded and
@@ -280,8 +368,18 @@ impl Reconcile for NetbirdSetupKey {
             Ok(p) => p,
             Err(f) => return Outcome::failed(f),
         };
+        if let Err(f) = prune(self, env, store.as_ref(), &targets).await {
+            return Outcome::failed(f);
+        }
         let Some((id, remote)) = remote else {
-            let retired = retired(self);
+            let mut retired = retired(self);
+            // A recorded key read as gone is retired too: deleting it is a
+            // no-op if it is, and kills it if a misrouting proxy answered 404.
+            if let Some(gone) = recorded_id(self.status.as_ref())
+                && !retired.iter().any(|r| r == gone)
+            {
+                retired.push(gone.to_string());
+            }
             return issue(self, env, store.as_ref(), &targets, &desired, retired, None).await;
         };
         if !retired(self).is_empty() {
@@ -359,8 +457,20 @@ impl Reconcile for NetbirdSetupKey {
         } else {
             "synced"
         };
-        Outcome::synced(Some(id), format!("setup key {:?} {message}", desired.name))
-            .corrected(changes.update)
+        let outcome = Outcome::synced(Some(id), format!("setup key {:?} {message}", desired.name))
+            .corrected(changes.update);
+        // Expiring or spending its uses is the spec at work, not a fault:
+        // `Ready` stays `True` and an advisory tells the key is dead.
+        match remote.state.as_deref() {
+            Some(state @ ("expired" | "overused")) if !desired.revoked => outcome.advisory(
+                ReasonCode::SetupKeyUnusable,
+                format!(
+                    "setup key {:?} is {state}: annotate rotate-secret to issue a new one",
+                    desired.name
+                ),
+            ),
+            _ => outcome,
+        }
     }
 
     async fn cleanup(&self, env: &Env<'_>) -> Result<Option<String>, Failure> {
@@ -372,10 +482,15 @@ impl Reconcile for NetbirdSetupKey {
             .store_for(env.instance)
             .await
             .map_err(target_failed)?;
-        let targets: Vec<SecretTarget> = targets(self, store.as_ref())
+        let mut targets: Vec<SecretTarget> = targets(self, store.as_ref())
             .into_iter()
             .map(|(t, _)| t)
             .collect();
+        for t in written(self) {
+            if !targets.contains(&t) {
+                targets.push(t);
+            }
+        }
         emit::delete_all(&targets, &owner(self), store.as_ref())
             .await
             .map_err(target_failed)?;
@@ -402,26 +517,40 @@ impl Outcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ports::RemoteGateway;
     use crate::test_support::{World, setup_key};
 
     const OWNER: &str = "NetbirdSetupKey/vpn/ci";
 
+    /// A reconcile, its status written back as the controller does: the
+    /// fields recorded during the pass, then the final ones.
     async fn settle(world: &World, cr: &mut NetbirdSetupKey) -> Outcome {
         let outcome = cr.reconcile(&world.env()).await;
-        let status = cr.status.get_or_insert_with(Default::default);
-        if outcome.remote_id.is_some() {
-            status.remote_id.clone_from(&outcome.remote_id);
+        let mut status = serde_json::to_value(cr.status.clone().unwrap_or_default()).unwrap();
+        let mut last = outcome.status.clone();
+        if let Some(id) = &outcome.remote_id {
+            last.insert("remoteId".into(), id.clone().into());
         }
-        if let Some(v) = outcome.status.get("keyExpiresIn").and_then(|v| v.as_u64()) {
-            status.key_expires_in = Some(v);
+        let recorded = std::mem::take(&mut *world.status.0.lock().unwrap());
+        for fields in recorded.into_iter().chain([last.into()]) {
+            for (k, v) in fields.as_object().unwrap() {
+                if v.is_null() {
+                    status.as_object_mut().unwrap().remove(k);
+                } else {
+                    status[k] = v.clone();
+                }
+            }
         }
-        if let Some(v) = outcome.status.get("lastRotation") {
-            status.last_rotation = v.as_str().map(String::from);
-        }
-        if let Some(v) = outcome.status.get("retiredKeyIds") {
-            status.retired_key_ids = serde_json::from_value(v.clone()).unwrap_or_default();
-        }
+        cr.status = Some(serde_json::from_value(status).unwrap());
         outcome
+    }
+
+    async fn key_ids(world: &World) -> Vec<String> {
+        world.gateway.ids(&KIND).await.unwrap()
+    }
+
+    fn two_targets() -> serde_json::Value {
+        serde_json::json!({"secretTargets": [{"name": "a"}, {"name": "b"}]})
     }
 
     fn rotate(cr: &mut NetbirdSetupKey, nonce: &str) {
@@ -465,21 +594,34 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_failed_target_write_keeps_the_old_key_to_delete() {
+    async fn a_key_no_target_took_is_deleted_at_once() {
         let world = World::default();
         let mut cr = setup_key("ci", serde_json::json!({}));
         let old = settle(&world, &mut cr).await.remote_id.unwrap();
         rotate(&mut cr, "1");
         world.store.fail_writes(true);
-        let outcome = settle(&world, &mut cr).await;
+        world.status.0.lock().unwrap().clear();
+        let outcome = cr.reconcile(&world.env()).await;
         assert_eq!(outcome.reason(), ReasonCode::SecretTargetFailed);
-        let cut = outcome.remote_id.clone().unwrap();
-        assert_eq!(
-            cr.status.as_ref().unwrap().retired_key_ids,
-            std::slice::from_ref(&old)
-        );
+        // Recorded before the write, then put back once deleted.
+        let recorded = world.status.0.lock().unwrap().clone();
+        let cut = recorded[0]["remoteId"].as_str().unwrap().to_string();
+        assert_ne!(cut, old);
+        assert_eq!(recorded[0]["retiredKeyIds"], serde_json::json!([old]));
+        assert_eq!(recorded[1]["remoteId"], serde_json::json!(old));
+        assert!(recorded[1]["retiredKeyIds"].is_null());
+        assert_eq!(outcome.remote_id.as_deref(), Some(old.as_str()));
+        assert!(world.gateway.object(&cut).is_none());
 
-        // The target still holds the old key: a new one replaces both.
+        // Failing pass after pass leaves no extra live key.
+        world.status.0.lock().unwrap().clear();
+        for _ in 0..3 {
+            settle(&world, &mut cr).await;
+        }
+        assert_eq!(key_ids(&world).await, std::slice::from_ref(&old));
+        assert!(cr.status.as_ref().unwrap().retired_key_ids.is_empty());
+
+        // The rotation is retried as a whole.
         world.store.fail_writes(false);
         let outcome = settle(&world, &mut cr).await;
         assert_eq!(
@@ -489,14 +631,95 @@ mod tests {
             outcome.ready
         );
         let id = outcome.remote_id.unwrap();
-        assert!(world.gateway.object(&old).is_none());
-        assert!(world.gateway.object(&cut).is_none());
+        assert_eq!(key_ids(&world).await, std::slice::from_ref(&id));
         let value = world.store.get("vpn/ci").unwrap()[DEFAULT_KEY].clone();
         assert_eq!(
             world.gateway.key_value(&id).as_deref(),
             Some(value.as_str())
         );
-        assert!(cr.status.as_ref().unwrap().retired_key_ids.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_rotation_some_targets_took_is_resumed() {
+        let world = World::default();
+        let mut cr = setup_key("ci", two_targets());
+        let old = settle(&world, &mut cr).await.remote_id.unwrap();
+        let other = BTreeMap::from([(DEFAULT_KEY.to_string(), "x".to_string())]);
+        world.store.insert_foreign("vpn/b", "Other/vpn/b", other);
+        rotate(&mut cr, "1");
+        let outcome = settle(&world, &mut cr).await;
+        assert_eq!(outcome.reason(), ReasonCode::SecretTargetFailed);
+        let new = outcome.remote_id.unwrap();
+        assert_ne!(new, old);
+        assert_eq!(
+            cr.status.as_ref().unwrap().retired_key_ids,
+            std::slice::from_ref(&old)
+        );
+
+        world.store.remove("vpn/b");
+        let outcome = settle(&world, &mut cr).await;
+        assert_eq!(
+            outcome.reason(),
+            ReasonCode::Reconciled,
+            "{:?}",
+            outcome.ready
+        );
+        assert_eq!(outcome.remote_id.as_deref(), Some(new.as_str()));
+        assert_eq!(key_ids(&world).await, std::slice::from_ref(&new));
+        let value = world.gateway.key_value(&new).unwrap();
+        assert_eq!(world.store.get("vpn/b").unwrap()[DEFAULT_KEY], value);
+    }
+
+    #[tokio::test]
+    async fn a_dropped_target_loses_the_value() {
+        let world = World::default();
+        let mut cr = setup_key("ci", two_targets());
+        settle(&world, &mut cr).await;
+        assert_eq!(cr.status.as_ref().unwrap().written_targets.len(), 2);
+        cr.spec.secret_targets.pop();
+        let outcome = settle(&world, &mut cr).await;
+        assert_eq!(outcome.reason(), ReasonCode::Reconciled);
+        assert!(world.store.get("vpn/b").is_none());
+        assert!(world.store.get("vpn/a").is_some());
+        assert_eq!(cr.status.as_ref().unwrap().written_targets.len(), 1);
+
+        // Dropped, then the CR deleted before a pass: the finalizer reaches it.
+        cr.spec = setup_key("ci", two_targets()).spec;
+        settle(&world, &mut cr).await;
+        cr.spec.secret_targets.remove(0);
+        cr.cleanup(&world.env()).await.unwrap();
+        assert!(world.store.get("vpn/a").is_none());
+        assert!(world.store.get("vpn/b").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_key_read_as_gone_is_deleted_anyway() {
+        let world = World::default();
+        let mut cr = setup_key("ci", serde_json::json!({}));
+        let id = settle(&world, &mut cr).await.remote_id.unwrap();
+        let key = world.gateway.object(&id).unwrap();
+        // Live, but read as 404 (a misrouting proxy): stored under another kind.
+        let hidden = world.gateway.seed(Kind::Group, key);
+        cr.status.as_mut().unwrap().remote_id = Some(hidden.clone());
+        let outcome = settle(&world, &mut cr).await;
+        assert_eq!(outcome.reason(), ReasonCode::Reconciled);
+        assert!(world.gateway.object(&hidden).is_none());
+    }
+
+    #[tokio::test]
+    async fn an_expired_key_is_ready_with_an_advisory() {
+        let world = World::default();
+        let mut cr = setup_key("ci", serde_json::json!({}));
+        let id = settle(&world, &mut cr).await.remote_id.unwrap();
+        world.gateway.edit(&id, |o| {
+            if let Object::SetupKey(k) = o {
+                k.state = Some("expired".into());
+            }
+        });
+        let outcome = settle(&world, &mut cr).await;
+        assert!(outcome.ready.is_ok());
+        assert_eq!(outcome.advisories[0].reason, ReasonCode::SetupKeyUnusable);
+        assert!(outcome.write.is_none());
     }
 
     #[tokio::test]

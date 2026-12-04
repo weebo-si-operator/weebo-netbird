@@ -74,6 +74,7 @@ async fn every_v0_1_kind_round_trips() {
         auto_groups: vec![g.clone()],
         revoked: false,
         prefix: None,
+        state: None,
     };
     let key = gw
         .create(&Kind::SetupKey, &Object::SetupKey(desired.clone()))

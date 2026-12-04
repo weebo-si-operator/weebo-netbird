@@ -47,6 +47,7 @@ fn key(name: &str) -> Object {
         auto_groups: vec![],
         revoked: false,
         prefix: Some("ABCDE****".into()),
+        state: None,
     })
 }
 

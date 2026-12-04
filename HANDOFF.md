@@ -124,11 +124,21 @@ D27 masked prefix, rate-limit answer, each kind's CRUD.
   enters (traffic flows to them too). A route's or a network router's
   single `peer` is a second dimension, `allowedPeers`: an `Allow` rule
   that sets `allowedGroups` allows no named peer but those it lists.
-- **D10 (rotation)**: a rotation cut short (a target write or the old
-  key's delete failed) records the new key and `status.retiredKeyIds`;
-  the next pass copies the new value to every target (or issues another
-  key if no target holds it), then deletes the retired keys. The
-  finalizer deletes them too.
+- **D10 (rotation)**: a new key is recorded (`remoteId`,
+  `status.retiredKeyIds`) through `env.status` right after its creation.
+  A rotation cut short once some targets hold the new key (a later target
+  write or the old key's delete failed) keeps it: the next pass copies the
+  new value to every target, then deletes the retired keys. When no target
+  took it (Vault down, a foreign owner), it is deleted at once and the
+  status put back: no live key piles up while a target can't be written.
+  A recorded key read as 404 is retired too (no-op if really gone). The
+  finalizer deletes retired keys too.
+- Setup-key targets are recorded in `status.writtenTargets` before any
+  write; a target dropped from `spec.secretTargets` has its value deleted
+  (the store deletes only this CR's own value; no rotation for the kept
+  targets), and the finalizer cleans every recorded target.
+- An expired or used-up key (NetBird `state` `expired`/`overused`) stays
+  `Ready` with the advisory `SetupKeyUnusable`.
 - **D10**: a setup key's `PUT` applies only `revoked`/`autoGroups`, and
   un-revoking is refused: every other change (and un-revoke) issues a new
   key, behind `allow-disruptive-update` (`DisruptiveUpdateRefused`). The
@@ -138,7 +148,7 @@ D27 masked prefix, rate-limit answer, each kind's CRUD.
 - Reason codes added: `GroupNotAllowed` (split from
   `NamespaceNotAllowed`), `GroupAmbiguous`, `GroupInUse`,
   `DisruptiveUpdateRefused`, `SecretTargetFailed`,
-  `SetupKeyValueMismatch`, `SetupKeyRotated`, `TokenRotated`,
+  `SetupKeyValueMismatch`, `SetupKeyRotated`, `SetupKeyUnusable`, `TokenRotated`,
   `InstanceNotReady`.
 - Per-target `key` on setup-key targets: a wrapper around the kit's
   `SecretTarget` (it has no key field).

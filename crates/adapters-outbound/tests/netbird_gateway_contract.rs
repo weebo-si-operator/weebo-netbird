@@ -197,6 +197,7 @@ fn key() -> SetupKey {
         auto_groups: vec!["g1".into()],
         revoked: false,
         prefix: None,
+        state: None,
     }
 }
 
@@ -216,7 +217,7 @@ async fn setup_keys_show_their_value_once_and_update_two_fields() {
         .and(path("/api/setup-keys/k1"))
         .respond_with(ok(json!({"id": "k1", "name": "ci", "type": "reusable", "key": "C34FD****",
             "expires": "0001-01-01T00:00:00Z", "revoked": false, "auto_groups": ["g1"], "usage_limit": 0,
-            "ephemeral": true, "allow_extra_dns_labels": false})))
+            "ephemeral": true, "allow_extra_dns_labels": false, "valid": false, "state": "expired"})))
         .mount(&server)
         .await;
     Mock::given(method("PUT"))
@@ -241,6 +242,7 @@ async fn setup_keys_show_their_value_once_and_update_two_fields() {
     };
     assert!(read.never_expires);
     assert_eq!(read.prefix.as_deref(), Some("C34FD****"));
+    assert_eq!(read.state.as_deref(), Some("expired"));
     let mut update = key();
     update.revoked = true;
     update.auto_groups.push("g2".into());

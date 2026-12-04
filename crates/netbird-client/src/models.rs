@@ -144,6 +144,9 @@ pub struct SetupKey {
     pub allow_extra_dns_labels: bool,
     #[serde(default)]
     pub key: String,
+    /// `valid`, `revoked`, `expired` or `overused` (read only).
+    #[serde(default)]
+    pub state: String,
     #[serde(flatten)]
     pub rest: Rest,
 }

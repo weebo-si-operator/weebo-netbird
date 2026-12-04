@@ -138,6 +138,7 @@ async fn terraform_objects_are_imported_and_reconciled_without_a_write() {
                 auto_groups: vec![devs.clone()],
                 revoked: false,
                 prefix: None,
+                state: None,
             }),
         )
         .await

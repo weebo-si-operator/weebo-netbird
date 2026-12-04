@@ -705,6 +705,7 @@ mod tests {
                 auto_groups: vec![],
                 revoked: false,
                 prefix: Some("ABCDE****".into()),
+                state: None,
             }),
         );
         (id, "ABCDE-0000-4000-8000-000000000000".into())

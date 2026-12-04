@@ -79,6 +79,9 @@ pub struct SetupKey {
     pub revoked: bool,
     /// Read back only: the first 5 characters of the key (D27).
     pub prefix: Option<String>,
+    /// Read back only: NetBird's `state` (`valid`, `revoked`, `expired`,
+    /// `overused` once its uses are spent).
+    pub state: Option<String>,
 }
 
 /// What a setup key's spec changes against the key NetBird holds.
@@ -532,6 +535,7 @@ mod tests {
             auto_groups: vec!["g1".into(), "g2".into()],
             revoked: false,
             prefix: None,
+            state: None,
         }
     }
 

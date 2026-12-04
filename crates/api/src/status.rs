@@ -31,6 +31,12 @@ pub struct Status {
     /// the current key to every target, then deletes them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub retired_key_ids: Vec<String>,
+    /// A setup key: every target its value may have been written to,
+    /// recorded before the write. A target dropped from
+    /// `spec.secretTargets` has the value deleted there; the finalizer
+    /// deletes it from all of them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub written_targets: Vec<crate::common::SecretTarget>,
     /// A network: the ids of its resources, by resource name.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub resources: Vec<NamedId>,
