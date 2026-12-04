@@ -2,7 +2,8 @@
 # Starts netbirdio/netbird-server with podman, bootstraps it the way the
 # operator expects (POST /api/setup with create_pat, then an admin
 # service user `weebo-netbird-operator` and its PAT), runs the ignored
-# live tests of adapters-outbound against it, and removes the container.
+# live tests of adapters-outbound and of the importer against it, and
+# removes the container.
 # See docs/spike.md for what each step showed on 0.84.1.
 set -euo pipefail
 
@@ -63,3 +64,7 @@ token=$(curl -sf -X POST "${URL}/api/users/${user}/tokens" -H "Authorization: To
 
 NETBIRD_URL="$URL" NETBIRD_TOKEN="$token" \
   cargo test -p adapters-outbound --test live_netbird -- --ignored
+# The importer, then the operator's controllers, on envtest (`task doctor`).
+NETBIRD_URL="$URL" NETBIRD_TOKEN="$token" \
+  WEEBO_METRICS_ADDR="127.0.0.1:${METRICS_PORT:-19464}" \
+  cargo test -p importer --test live_netbird -- --ignored --nocapture

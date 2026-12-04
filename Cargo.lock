@@ -1655,6 +1655,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "importer"
+version = "0.1.0"
+dependencies = [
+ "adapters-inbound",
+ "adapters-outbound",
+ "anyhow",
+ "api",
+ "application",
+ "async-trait",
+ "clap",
+ "domain",
+ "k8s-openapi",
+ "kube",
+ "netbird-client",
+ "reqwest",
+ "rustls",
+ "serde",
+ "serde_json",
+ "testkit",
+ "tokio",
+ "weebo-kit-adapters",
+ "weebo-kit-api",
+ "weebo-kit-application",
+ "weebo-kit-domain",
+ "weebo-kit-runtime",
+ "wiremock",
+]
+
+[[package]]
 name = "indexmap"
 version = "2.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
