@@ -43,6 +43,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "testkit",
  "tokio",
  "weebo-kit-adapters",
  "weebo-kit-api",

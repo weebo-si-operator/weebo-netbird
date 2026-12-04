@@ -23,6 +23,7 @@ weebo-kit-api = { workspace = true }
 
 [dev-dependencies]
 application = { workspace = true, features = ["test-support"] }
+testkit = { workspace = true }
 tokio = { workspace = true }
 wiremock = { workspace = true }
 

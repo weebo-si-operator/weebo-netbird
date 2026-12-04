@@ -230,14 +230,16 @@ impl ClusterReader for KubeClusterReader {
     ) -> Result<(), ClusterError> {
         let api: Api<Secret> = Api::namespaced(self.client.clone(), &secret.namespace);
         let patch = serde_json::json!({ "stringData": { &secret.key: value } });
-        api.patch(
-            &secret.name,
-            &PatchParams::apply(FIELD_MANAGER).force(),
-            &Patch::Merge(&patch),
-        )
-        .await
-        .map(|_| ())
-        .map_err(kube_error)
+        // A merge patch (`force` is for server-side apply only: the API
+        // refuses it on any other patch).
+        let params = PatchParams {
+            field_manager: Some(FIELD_MANAGER.into()),
+            ..Default::default()
+        };
+        api.patch(&secret.name, &params, &Patch::Merge(&patch))
+            .await
+            .map(|_| ())
+            .map_err(kube_error)
     }
 }
 
