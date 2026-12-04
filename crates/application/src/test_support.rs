@@ -40,6 +40,7 @@ pub struct FakeGateway {
     next_id: Mutex<u64>,
     failure: Mutex<Option<GatewayError>>,
     fail_deletes: Mutex<bool>,
+    lose_answers: Mutex<bool>,
     writes: Mutex<Vec<String>>,
     version: Mutex<String>,
     tokens: Mutex<BTreeMap<String, Token>>,
@@ -56,6 +57,7 @@ impl Default for FakeGateway {
             next_id: Mutex::default(),
             failure: Mutex::default(),
             fail_deletes: Mutex::default(),
+            lose_answers: Mutex::default(),
             writes: Mutex::default(),
             version: Mutex::new("0.84.1".into()),
             tokens: Mutex::default(),
@@ -75,6 +77,12 @@ impl FakeGateway {
     /// Every delete fails (a 5xx) until set back to `false`.
     pub fn fail_deletes(&self, fail: bool) {
         *self.fail_deletes.lock().unwrap() = fail;
+    }
+
+    /// Creations are committed but answer `Unavailable` (the answer lost)
+    /// until set back to `false`.
+    pub fn lose_answers(&self, lose: bool) {
+        *self.lose_answers.lock().unwrap() = lose;
     }
 
     pub fn set_version(&self, version: &str) {
@@ -251,6 +259,9 @@ impl RemoteGateway for FakeGateway {
             .unwrap()
             .insert(id.clone(), (kind.clone(), object));
         self.wrote(format!("create {}", kind.name()));
+        if *self.lose_answers.lock().unwrap() {
+            return Err(GatewayError::Unavailable("timed out".into()));
+        }
         Ok(Created { id, secret })
     }
 

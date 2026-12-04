@@ -19,8 +19,8 @@ use super::admission::{
     peers_of_route,
 };
 use super::{
-    Env, Groups, Outcome, Reconcile, cleanup_one, cluster_failure, enforce, instance_ready,
-    invalid, namespace_of, outcome_of, peer_id, policy_names, recorded_id, sync_own,
+    Env, Groups, Outcome, Peers, Reconcile, cleanup_one, cluster_failure, enforce, instance_ready,
+    invalid, namespace_of, outcome_of, policy_names, recorded_id, sync_own,
 };
 
 async fn resource(
@@ -173,8 +173,9 @@ impl Reconcile for NetbirdRoute {
             .await?;
             let s = &self.spec;
             let mut g = Groups::new(env);
+            let mut peers = Peers::new(env, self.status.as_ref(), &self.metadata);
             let peer = match &s.peer {
-                Some(name) => peer_id(env, name).await?,
+                Some(name) => peers.id(name).await?,
                 None => String::new(),
             };
             let desired = Route {
@@ -199,9 +200,15 @@ impl Reconcile for NetbirdRoute {
                 &Object::Route(desired),
             )
             .await
+            .map(|synced| (synced, peers.status()))
         }
         .await;
-        outcome_of(&Kind::Route, &network_id, result)
+        match result {
+            Ok((synced, peers)) => {
+                outcome_of(&Kind::Route, &network_id, Ok(synced)).field("peers", peers)
+            }
+            Err(f) => outcome_of(&Kind::Route, &network_id, Err(f)),
+        }
     }
 
     async fn cleanup(&self, env: &Env<'_>) -> Result<Option<String>, Failure> {
@@ -459,11 +466,15 @@ mod tests {
             "{:?}",
             outcome.ready
         );
-        let id = outcome.remote_id.unwrap();
+        let id = outcome.remote_id.clone().unwrap();
         let Some(Object::Route(r)) = world.gateway.object(&id) else {
             panic!("no route");
         };
         assert_eq!(r.network, "10.0.0.0/24");
+        assert_eq!(
+            outcome.status["peers"],
+            serde_json::json!([{"name": "gw", "id": "p1"}])
+        );
         cr.status = Some(api::status::Status {
             remote_id: Some(id),
             ..Default::default()

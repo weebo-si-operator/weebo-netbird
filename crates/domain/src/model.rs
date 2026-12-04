@@ -304,6 +304,22 @@ pub enum Object {
     IdentityProvider(IdentityProvider),
 }
 
+impl Object {
+    /// The name NetBird shows, for the kinds that have one.
+    pub fn name(&self) -> Option<&str> {
+        match self {
+            Object::Group(o) => Some(&o.name),
+            Object::SetupKey(o) => Some(&o.name),
+            Object::Policy(o) => Some(&o.name),
+            Object::NameserverGroup(o) => Some(&o.name),
+            Object::Network(o) => Some(&o.name),
+            Object::NetworkResource(o) => Some(&o.name),
+            Object::IdentityProvider(o) => Some(&o.name),
+            Object::Route(_) | Object::NetworkRouter(_) => None,
+        }
+    }
+}
+
 /// The fields of `remote` that don't hold their `desired` value. Setup
 /// keys go through [`setup_key_changes`] instead (only some of their
 /// fields can be updated).

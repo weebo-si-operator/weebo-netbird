@@ -38,6 +38,12 @@ pub struct Status {
     /// when unnamed).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub routers: Vec<NamedId>,
+    /// A route or a network: the NetBird peer each single `peer`
+    /// reference resolved to, by peer name. A name that later resolves to
+    /// another peer fails `PeerChanged` unless the CR carries
+    /// `allow-disruptive-update`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub peers: Vec<NamedId>,
     /// An identity provider: SHA-256 of the client secret last sent
     /// (NetBird never returns it).
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -144,7 +144,16 @@ D27 masked prefix, rate-limit answer, each kind's CRUD.
   `NamespaceNotAllowed`), `GroupAmbiguous`, `GroupInUse`,
   `DisruptiveUpdateRefused`, `SecretTargetFailed`,
   `SetupKeyValueMismatch`, `SetupKeyRotated`, `TokenRotated`,
-  `InstanceNotReady`.
+  `InstanceNotReady`, `PeerChanged`, `CreateUnconfirmed`.
+- A route's or a network router's single `peer` is resolved by name but
+  pinned to the id it first resolved to (`status.peers`): a new device
+  taking the name of a removed peer fails `PeerChanged` until the CR
+  carries `allow-disruptive-update`.
+- D5 and lost answers: a create that fails `NetbirdUnavailable` (NetBird
+  may have committed it) looks for an object of that exact name no CR
+  records; found, the CR fails `CreateUnconfirmed` naming its id (never
+  adopted: import or delete it). Network resources and routers, and setup
+  keys (their own create path), are not covered.
 - Per-target `key` on setup-key targets: a wrapper around the kit's
   `SecretTarget` (it has no key field).
 - `sourcePostureChecks` not in v0.1 (remote ones kept on write).

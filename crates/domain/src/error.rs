@@ -83,6 +83,18 @@ weebo_kit_domain::reason_codes! {
         PeerNotFound,
         /// A `peer` reference names several NetBird peers.
         PeerAmbiguous,
+        /// A `peer` reference now names another NetBird peer than the one
+        /// recorded in `status.peers` (the peer was removed and a new
+        /// device took its name): the route or router is not switched to
+        /// it unless the CR carries
+        /// `netbird.weebo.io/allow-disruptive-update: "true"`.
+        PeerChanged,
+        /// A creation got no answer (network error, timeout) and NetBird
+        /// now holds an object of that name no CR records — most likely the
+        /// one this attempt created. It is never adopted by name: import it
+        /// (`import-pending`) or delete it, else the next pass creates
+        /// another.
+        CreateUnconfirmed,
         /// A referenced CR (`NetbirdGroup`, `NetbirdNetwork`, a `Secret`) is
         /// missing or not `Ready` yet, or bound to another instance.
         ReferenceNotReady,
