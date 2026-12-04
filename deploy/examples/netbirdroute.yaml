@@ -1,0 +1,33 @@
+# A network route (namespaced): team-a's peers reach 10.20.0.0/16 through
+# the peers of team-a-routers (several peers: high availability).
+apiVersion: netbird.weebo.io/v1alpha1
+kind: NetbirdRoute
+metadata:
+  name: lan
+  namespace: team-a
+spec:
+  description: team-a LAN
+  network: 10.20.0.0/16
+  groups:
+    - name: team-a-peers
+  peerGroups:
+    - name: team-a-routers
+  masquerade: true
+  metric: 9999
+  # Only peers of these groups may use it (route ACL).
+  accessControlGroups:
+    - name: team-a-peers
+---
+# A domain route through a single routing peer (named in NetBird, allowed
+# by the policy's allowedPeers).
+apiVersion: netbird.weebo.io/v1alpha1
+kind: NetbirdRoute
+metadata:
+  name: intranet
+  namespace: team-a
+spec:
+  domains: [intranet.example.com]
+  keepRoute: true
+  groups:
+    - name: team-a-peers
+  peer: team-a-router-1

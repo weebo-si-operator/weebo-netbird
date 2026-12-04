@@ -1,0 +1,25 @@
+# An access policy (namespaced): team-a's peers reach its routers over
+# HTTPS and SSH, and ping them both ways. A group NetBird holds but no
+# NetbirdGroup manages is referenced as `{external: <its NetBird name>}`.
+apiVersion: netbird.weebo.io/v1alpha1
+kind: NetbirdPolicy
+metadata:
+  name: web
+  namespace: team-a
+spec:
+  description: team-a peers to their routers
+  rules:
+    - name: https-ssh
+      protocol: Tcp
+      ports: ["443", "22"]
+      sources:
+        - name: team-a-peers
+      destinations:
+        - name: team-a-routers
+    - name: icmp
+      protocol: Icmp
+      bidirectional: true
+      sources:
+        - name: team-a-peers
+      destinations:
+        - name: team-a-routers

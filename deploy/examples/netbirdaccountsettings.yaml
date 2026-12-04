@@ -1,0 +1,29 @@
+# The account-wide settings of an instance (cluster-scoped, one per
+# instance: the oldest wins). Fields left unset are not managed.
+apiVersion: netbird.weebo.io/v1alpha1
+kind: NetbirdAccountSettings
+metadata:
+  name: main
+spec:
+  instanceRef:
+    name: main
+  dnsDomain: netbird.internal
+  networkRange: 100.64.0.0/16
+  # SSO-added peers log in again every 24 h; inactive ones after 7 days.
+  peerLoginExpiration:
+    enabled: true
+    duration: 86400
+  peerInactivityExpiration:
+    enabled: true
+    duration: 604800
+  regularUsersViewBlocked: true
+  groupsPropagation: true
+  # Groups from the users' JWT `groups` claim.
+  jwtGroups:
+    enabled: true
+    claimName: groups
+    allowGroups: [netbird-users]
+  dns:
+    # Peers of these groups don't get NetBird's DNS configuration.
+    disabledManagementGroups:
+      - name: team-a-routers

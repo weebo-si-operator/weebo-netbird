@@ -1,0 +1,25 @@
+# A NetBird management server the operator drives (cluster-scoped). The
+# token is a PAT of a NetBird service user with role `admin`:
+#
+#   kubectl -n weebo-netbird-system create secret generic netbird-admin \
+#     --from-literal=token=nbp_...
+apiVersion: netbird.weebo.io/v1alpha1
+kind: NetbirdInstance
+metadata:
+  name: main
+spec:
+  # The API is <url>/api.
+  url: https://netbird.example.com
+  tokenSecretRef:
+    namespace: weebo-netbird-system
+    name: netbird-admin
+    key: token
+  # The operator renews the PAT before it expires, through this service
+  # user (the defaults, written out).
+  tokenRotation:
+    enabled: true
+    renewBefore: 720h
+    serviceUser: weebo-netbird-operator
+  # A private CA, instead of the platform trust store.
+  # tls:
+  #   caSecretRef: {namespace: weebo-netbird-system, name: netbird-ca, key: ca.crt}

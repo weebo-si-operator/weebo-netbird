@@ -1,0 +1,28 @@
+# The allow-list of the namespaced kinds (cluster-scoped): which namespaces
+# may declare which kinds, and which groups (and peers) their objects may
+# put peers or resources into. Without any Allow rule, no namespaced object
+# is admitted.
+apiVersion: netbird.weebo.io/v1alpha1
+kind: NetbirdNamespacePolicy
+metadata:
+  name: teams
+spec:
+  rules:
+    - namespaces: ["team-*"]
+      allowedKinds:
+        - NetbirdSetupKey
+        - NetbirdPolicy
+        - NetbirdRoute
+        - NetbirdNameserverGroup
+        - NetbirdNetwork
+      # NetbirdGroup names for {name} references, NetBird names for
+      # {external} ones; exact, `*` or a prefix glob.
+      allowedGroups: ["team-a-*"]
+      # Routing peers a route or router may name (`peer`).
+      allowedPeers: ["team-a-router-*"]
+      effect: Allow
+    # A Deny rule wins: nobody may put peers into the admins group.
+    - namespaces: ["*"]
+      allowedKinds: [NetbirdSetupKey]
+      allowedGroups: [admins]
+      effect: Deny

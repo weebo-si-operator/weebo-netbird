@@ -1,0 +1,20 @@
+# A NetBird server owned by one namespace (team-a), usable by its namespaced
+# objects only (or the namespaces it shares itself with). The token Secret
+# lives in the same namespace and must opt in:
+#
+#   kubectl -n team-a create secret generic netbird-token --from-literal=token=nbp_...
+#   kubectl -n team-a label secret netbird-token netbird.weebo.io/instance-token=true
+apiVersion: netbird.weebo.io/v1alpha1
+kind: NetbirdLocalInstance
+metadata:
+  name: team-a
+  namespace: team-a
+spec:
+  external:
+    url: https://netbird.team-a.example.com
+    tokenSecretRef:
+      name: netbird-token
+      key: token
+  # Unset: team-a only.
+  sharedWith:
+    namespaces: [team-b]

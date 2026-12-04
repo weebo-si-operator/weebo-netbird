@@ -1,0 +1,40 @@
+# Setup keys (namespaced): peers registering with one join its autoGroups.
+# The value is written to the secretTargets, never into the CR.
+#
+# A reusable key in a Kubernetes Secret `edge-key` of team-a (key
+# NB_SETUP_KEY), expiring after 30 days.
+apiVersion: netbird.weebo.io/v1alpha1
+kind: NetbirdSetupKey
+metadata:
+  name: edge
+  namespace: team-a
+spec:
+  type: Reusable
+  expiresIn: 2592000
+  usageLimit: 10
+  # Peers are removed once offline (CI runners, autoscaled nodes).
+  ephemeral: true
+  autoGroups:
+    - name: team-a-peers
+  secretTargets:
+    - backend: kubernetes
+      name: edge-key
+      key: NB_SETUP_KEY
+---
+# A one-off key in Vault: the instance's `secretStore.vault` connection
+# (address, mount, Kubernetes auth role) must be configured. Default path:
+# <pathPrefix>/team-a/bootstrap.
+apiVersion: netbird.weebo.io/v1alpha1
+kind: NetbirdSetupKey
+metadata:
+  name: bootstrap
+  namespace: team-a
+spec:
+  type: OneOff
+  expiresIn: 86400
+  autoGroups:
+    - name: team-a-routers
+  secretTargets:
+    - backend: vault
+      name: bootstrap
+      key: setup-key
