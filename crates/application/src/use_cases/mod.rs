@@ -435,3 +435,154 @@ pub async fn cleanup_one(
 pub fn namespace_of(meta: &k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta) -> &str {
     meta.namespace.as_deref().unwrap_or_default()
 }
+
+#[cfg(test)]
+mod tests {
+    use api::common::DeletionPolicy;
+    use domain::model::Group;
+
+    use super::*;
+    use crate::ports::BoundInstance;
+    use crate::test_support::World;
+
+    fn group_ref(v: serde_json::Value) -> GroupRef {
+        serde_json::from_value(v).unwrap()
+    }
+
+    fn reason<T: std::fmt::Debug>(r: Result<T, Failure>) -> ReasonCode {
+        r.unwrap_err().reason
+    }
+
+    #[tokio::test]
+    async fn group_references_resolve_or_say_why_not() {
+        let world = World::default();
+        world.cluster.add_group("admins", "g-admins");
+        for name in ["ops", "dup", "dup"] {
+            world
+                .gateway
+                .seed(Kind::Group, Object::Group(Group { name: name.into() }));
+        }
+        let env = world.env();
+        let mut groups = Groups::new(&env);
+        let ids = groups
+            .ids(&[
+                group_ref(serde_json::json!({"name": "admins"})),
+                group_ref(serde_json::json!({"external": "ops"})),
+            ])
+            .await
+            .unwrap();
+        assert_eq!(ids[0], "g-admins");
+        assert!(world.gateway.object(&ids[1]).is_some());
+        let id = |v| group_ref(v);
+        assert_eq!(
+            reason(groups.id(&id(serde_json::json!({}))).await),
+            ReasonCode::InvalidSpec
+        );
+        assert_eq!(
+            reason(
+                groups
+                    .id(&id(serde_json::json!({"external": "none"})))
+                    .await
+            ),
+            ReasonCode::GroupNotFound
+        );
+        assert_eq!(
+            reason(groups.id(&id(serde_json::json!({"external": "dup"}))).await),
+            ReasonCode::GroupAmbiguous
+        );
+        assert_eq!(
+            reason(groups.id(&id(serde_json::json!({"name": "absent"}))).await),
+            ReasonCode::ReferenceNotReady
+        );
+
+        // A NetbirdGroup of another instance is not a reference to follow.
+        let elsewhere = World {
+            instance: BoundInstance::cluster("other"),
+            ..World::default()
+        };
+        elsewhere.cluster.add_group("admins", "g-admins");
+        let env = elsewhere.env();
+        let e = Groups::new(&env)
+            .id(&id(serde_json::json!({"name": "admins"})))
+            .await
+            .unwrap_err();
+        assert_eq!(e.reason, ReasonCode::ReferenceNotReady);
+        assert!(e.message.contains("another instance"), "{}", e.message);
+    }
+
+    #[tokio::test]
+    async fn peers_are_found_by_name() {
+        let world = World::default();
+        world.gateway.add_peer("p1", "gw");
+        world.gateway.add_peer("p2", "twin");
+        world.gateway.add_peer("p3", "twin");
+        let env = world.env();
+        assert_eq!(peer_id(&env, "gw").await.unwrap(), "p1");
+        assert_eq!(
+            reason(peer_id(&env, "none").await),
+            ReasonCode::PeerNotFound
+        );
+        assert_eq!(
+            reason(peer_id(&env, "twin").await),
+            ReasonCode::PeerAmbiguous
+        );
+    }
+
+    #[tokio::test]
+    async fn deletes_map_netbird_answers() {
+        let world = World::default();
+        let env = world.env();
+        let id = world
+            .gateway
+            .seed(Kind::Group, Object::Group(Group { name: "g".into() }));
+        assert_eq!(
+            cleanup_one(&env, &Kind::Group, DeletionPolicy::Orphan, Some(&id)).await,
+            Ok(None)
+        );
+        assert_eq!(
+            cleanup_one(&env, &Kind::Group, DeletionPolicy::Delete, None).await,
+            Ok(None)
+        );
+        assert!(
+            cleanup_one(&env, &Kind::Group, DeletionPolicy::Delete, Some(&id))
+                .await
+                .unwrap()
+                .is_some()
+        );
+        // Already gone counts as deleted.
+        assert_eq!(delete(&world.gateway, &Kind::Group, &id).await, Ok(false));
+
+        world
+            .gateway
+            .fail_with(Some(GatewayError::Refused("group has been linked".into())));
+        assert_eq!(
+            reason(delete(&world.gateway, &Kind::Group, "g").await),
+            ReasonCode::GroupInUse
+        );
+        assert_eq!(
+            reason(delete(&world.gateway, &Kind::Policy, "p").await),
+            ReasonCode::RemoteError
+        );
+        world
+            .gateway
+            .fail_with(Some(GatewayError::Unavailable("down".into())));
+        assert_eq!(
+            reason(delete(&world.gateway, &Kind::Group, "g").await),
+            ReasonCode::NetbirdUnavailable
+        );
+    }
+
+    #[test]
+    fn failures_carry_the_reason_of_their_error() {
+        let f = Failure::from(GatewayFactoryError::TokenSecret("gone".into()));
+        assert_eq!(f.reason, ReasonCode::TokenSecretMissing);
+        assert_eq!(invalid("no").reason, ReasonCode::InvalidSpec);
+        let f = cluster_failure("apiserver down");
+        assert_eq!(f.reason, ReasonCode::KubernetesApiError);
+        assert_eq!(f.message, "apiserver down");
+        let outcome = Outcome::synced(None, "")
+            .wrote(Some(RemoteWrite::Created))
+            .wrote(Some(RemoteWrite::Drift));
+        assert_eq!(outcome.write, Some(RemoteWrite::Created));
+    }
+}

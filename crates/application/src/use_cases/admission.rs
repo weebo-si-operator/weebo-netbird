@@ -210,4 +210,155 @@ mod tests {
         .unwrap();
         assert!(check_route(&both, "x").is_err());
     }
+
+    fn spec<T: serde::de::DeserializeOwned>(v: serde_json::Value) -> T {
+        serde_json::from_value(v).unwrap()
+    }
+
+    fn refused<T>(check: Result<(), String>, why: &str) -> Option<T> {
+        let e = check.unwrap_err();
+        assert!(e.contains(why), "{e:?} doesn't say {why:?}");
+        None
+    }
+
+    #[test]
+    fn policy_rule_names_ports_and_ssh_groups() {
+        let rule = serde_json::json!({"name": "x", "protocol": "Tcp",
+            "sources": [{"name": "a"}], "destinations": [{"name": "b"}]});
+        let twice: NetbirdPolicySpec = spec(serde_json::json!({"rules": [rule, rule]}));
+        refused::<()>(check_policy(&twice), "used twice");
+        let bad_port = policy(
+            serde_json::json!({"name": "x", "protocol": "Udp", "ports": ["70000"],
+            "sources": [{"name": "a"}], "destinations": [{"name": "b"}]}),
+        );
+        assert!(check_policy(&bad_port).is_err());
+        let bad_range = policy(serde_json::json!({"name": "x", "protocol": "Tcp",
+            "portRanges": [{"start": 90, "end": 80}],
+            "sources": [{"name": "a"}], "destinations": [{"name": "b"}]}));
+        assert!(check_policy(&bad_range).is_err());
+        let ssh_groups = policy(serde_json::json!({"name": "x", "protocol": "Tcp",
+            "authorizedGroups": [{"group": {"name": "ops"}}],
+            "sources": [{"name": "a"}], "destinations": [{"name": "b"}]}));
+        refused::<()>(check_policy(&ssh_groups), "NetbirdSsh");
+        let ssh = policy(serde_json::json!({"name": "x", "protocol": "NetbirdSsh",
+            "authorizedGroups": [{"group": {"name": "ops"}, "localUsers": ["root"]}],
+            "sources": [{"name": "a"}], "destinations": [{"name": "b"}]}));
+        assert_eq!(check_policy(&ssh), Ok(()));
+        let names: Vec<&str> = groups_of_policy(&ssh)
+            .iter()
+            .map(|g| g.name.as_deref().unwrap())
+            .collect();
+        assert_eq!(names, ["b", "ops"]);
+    }
+
+    #[test]
+    fn route_targets_and_groups() {
+        let domains: NetbirdRouteSpec = spec(serde_json::json!({
+            "domains": ["*.corp.example"], "peer": "p", "groups": [{"name": "all"}],
+            "accessControlGroups": [{"name": "acl"}]
+        }));
+        assert_eq!(check_route(&domains, "corp"), Ok(()));
+        assert_eq!(groups_of_route(&domains).len(), 2);
+        let bad_domain: NetbirdRouteSpec = spec(serde_json::json!({
+            "domains": ["not a domain"], "peer": "p", "groups": [{"name": "all"}]
+        }));
+        assert!(check_route(&bad_domain, "corp").is_err());
+        let bad_cidr: NetbirdRouteSpec = spec(serde_json::json!({
+            "network": "10.0.0.0/33", "peer": "p", "groups": [{"name": "all"}]
+        }));
+        assert!(check_route(&bad_cidr, "corp").is_err());
+        let no_peer: NetbirdRouteSpec = spec(serde_json::json!({
+            "network": "10.0.0.0/8", "groups": [{"name": "all"}]
+        }));
+        assert!(check_route(&no_peer, "corp").is_err());
+        let no_groups: NetbirdRouteSpec =
+            spec(serde_json::json!({"network": "10.0.0.0/8", "peer": "p", "groups": []}));
+        refused::<()>(check_route(&no_groups, "corp"), "distribution group");
+    }
+
+    #[test]
+    fn nameserver_groups() {
+        let ns = |v: serde_json::Value| -> NetbirdNameserverGroupSpec { spec(v) };
+        let ok = ns(
+            serde_json::json!({"nameservers": [{"ip": "1.1.1.1"}], "groups": [{"name": "all"}], "primary": true}),
+        );
+        assert_eq!(check_nameserver_group(&ok), Ok(()));
+        let none = ns(
+            serde_json::json!({"nameservers": [], "groups": [{"name": "all"}], "primary": true}),
+        );
+        refused::<()>(check_nameserver_group(&none), "1 to 3");
+        let not_ip = ns(
+            serde_json::json!({"nameservers": [{"ip": "dns.example"}], "groups": [{"name": "all"}], "primary": true}),
+        );
+        refused::<()>(check_nameserver_group(&not_ip), "not an IP");
+        let bad_domain = ns(
+            serde_json::json!({"nameservers": [{"ip": "1.1.1.1"}], "groups": [{"name": "all"}], "domains": ["-bad-"]}),
+        );
+        assert!(check_nameserver_group(&bad_domain).is_err());
+        let no_groups = ns(
+            serde_json::json!({"nameservers": [{"ip": "1.1.1.1"}], "groups": [], "primary": true}),
+        );
+        refused::<()>(check_nameserver_group(&no_groups), "at least one group");
+        let no_scope = ns(
+            serde_json::json!({"nameservers": [{"ip": "1.1.1.1"}], "groups": [{"name": "all"}]}),
+        );
+        assert!(check_nameserver_group(&no_scope).is_err());
+    }
+
+    #[test]
+    fn networks() {
+        let net = |v: serde_json::Value| -> NetbirdNetworkSpec { spec(v) };
+        let ok = net(serde_json::json!({
+            "resources": [{"name": "db", "address": "10.0.0.1", "groups": [{"name": "dbs"}]}],
+            "routers": [{"peerGroups": [{"name": "gw"}]}],
+        }));
+        assert_eq!(check_network(&ok), Ok(()));
+        assert_eq!(groups_of_network(&ok).len(), 2);
+        let twice = net(serde_json::json!({"resources": [
+            {"name": "db", "address": "10.0.0.1"}, {"name": "db", "address": "10.0.0.2"}]}));
+        refused::<()>(check_network(&twice), "used twice");
+        let bad =
+            net(serde_json::json!({"resources": [{"name": "db", "address": "not an address!"}]}));
+        assert!(check_network(&bad).is_err());
+        let routers = net(
+            serde_json::json!({"routers": [{"name": "r", "peer": "a"}, {"name": "r", "peer": "b"}]}),
+        );
+        refused::<()>(check_network(&routers), "used twice");
+        let both =
+            net(serde_json::json!({"routers": [{"peer": "a", "peerGroups": [{"name": "gw"}]}]}));
+        assert!(check_network(&both).is_err());
+    }
+
+    #[test]
+    fn setup_keys_account_settings_and_identity_providers() {
+        let key: NetbirdSetupKeySpec =
+            spec(serde_json::json!({"secretTargets": [{"name": "k", "key": ""}]}));
+        refused::<()>(check_setup_key(&key), "can't be empty");
+        let settings = |v: serde_json::Value| -> NetbirdAccountSettingsSpec { spec(v) };
+        assert_eq!(
+            check_account_settings(&settings(serde_json::json!({
+                "networkRange": "100.64.0.0/16", "dnsDomain": "vpn.example",
+                "peerLoginExpiration": {"enabled": true, "duration": 86400}
+            }))),
+            Ok(())
+        );
+        assert!(
+            check_account_settings(&settings(serde_json::json!({"networkRange": "nope"}))).is_err()
+        );
+        assert!(
+            check_account_settings(&settings(serde_json::json!({"dnsDomain": "-x-"}))).is_err()
+        );
+        refused::<()>(
+            check_account_settings(&settings(serde_json::json!({
+                "peerInactivityExpiration": {"enabled": true, "duration": 60}
+            }))),
+            "3600",
+        );
+        let idp: NetbirdIdentityProviderSpec = spec(serde_json::json!({
+            "type": "oidc", "issuer": "http://sso.example.com",
+            "clientIdSecretRef": {"namespace": "a", "name": "b", "key": "c"},
+            "clientSecretRef": {"namespace": "a", "name": "b", "key": "d"},
+        }));
+        refused::<()>(check_identity_provider(&idp), "https://");
+    }
 }

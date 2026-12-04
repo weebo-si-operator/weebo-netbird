@@ -262,3 +262,60 @@ pub trait ClusterReader: Send + Sync {
 
 /// The namespace policies, as the CRD spells their rules.
 pub type Policies = dyn PolicySource<NamespaceRule>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn errors_map_onto_reason_codes() {
+        for (e, reason) in [
+            (GatewayError::Refused("422".into()), ReasonCode::RemoteError),
+            (GatewayError::Api("418".into()), ReasonCode::RemoteError),
+            (GatewayError::NotFound("g".into()), ReasonCode::RemoteError),
+            (
+                GatewayError::RateLimited("429".into()),
+                ReasonCode::RateLimited,
+            ),
+        ] {
+            assert_eq!(e.reason(), reason, "{e}");
+        }
+        assert_eq!(
+            GatewayFactoryError::Kubernetes("down".into()).reason(),
+            ReasonCode::KubernetesApiError
+        );
+        for (e, reason) in [
+            (
+                InstanceError::Kubernetes("down".into()),
+                ReasonCode::KubernetesApiError,
+            ),
+            (
+                ResolveError::Ambiguous {
+                    kind: "NetbirdInstance".into(),
+                    count: 2,
+                }
+                .into(),
+                ReasonCode::InstanceAmbiguous,
+            ),
+            (
+                ResolveError::InvalidRef("x".into()).into(),
+                ReasonCode::InvalidSpec,
+            ),
+            (
+                ResolveError::OutsideScope("x".into()).into(),
+                ReasonCode::InstanceNotAllowed,
+            ),
+            (
+                ResolveError::BindingChanged {
+                    name: "nb".into(),
+                    recorded: Box::new(BoundInstance::cluster("nb")),
+                    now: Box::new(BoundInstance::local("vpn", "nb")),
+                }
+                .into(),
+                ReasonCode::InstanceBindingChanged,
+            ),
+        ] {
+            assert_eq!(instance_reason(&e), reason, "{e}");
+        }
+    }
+}

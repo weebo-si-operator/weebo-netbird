@@ -1027,4 +1027,132 @@ mod tests {
         assert_eq!(pending_id(&meta("true")), None);
         assert_eq!(pending_id(&meta("")), None);
     }
+
+    #[tokio::test]
+    async fn a_reconcile_that_would_fail_is_a_warning_not_a_refusal() {
+        let world = World::default();
+        let cr = account_settings(
+            "main",
+            serde_json::json!({"dns": {"disabledManagementGroups": [{"name": "absent"}]}}),
+        );
+        let plan = plan(
+            &cr,
+            "account",
+            &world.env(),
+            &[],
+            Options::default(),
+            &mut Planned::default(),
+        )
+        .await
+        .unwrap();
+        assert!(
+            plan.warnings
+                .iter()
+                .any(|w| w.contains("will fail until fixed: ReferenceNotReady")),
+            "{:?}",
+            plan.warnings
+        );
+    }
+
+    #[tokio::test]
+    async fn the_dry_run_reads_through_and_records_writes() {
+        let world = World::default();
+        world.gateway.add_peer("p1", "gw");
+        let id = world
+            .gateway
+            .seed(Kind::Group, Object::Group(Group { name: "g".into() }));
+        let dry = DryRun {
+            inner: &world.gateway,
+            writes: Mutex::default(),
+        };
+        assert!(dry.version().await.is_ok());
+        assert!(dry.read(&Kind::Group, &id).await.unwrap().is_some());
+        assert_eq!(
+            dry.ids(&Kind::Group).await.unwrap(),
+            std::slice::from_ref(&id)
+        );
+        assert_eq!(dry.groups().await.unwrap().len(), 1);
+        assert_eq!(dry.peers().await.unwrap()[0].id, "p1");
+        let (account, settings) = dry.account().await.unwrap();
+        assert!(dry.dns_disabled_groups().await.unwrap().is_empty());
+        assert_eq!(dry.service_user("nobody").await.unwrap(), None);
+        assert!(dry.tokens("u").await.unwrap().is_empty());
+
+        let group = Object::Group(Group { name: "h".into() });
+        assert_eq!(
+            dry.create(&Kind::Group, &group).await.unwrap().id,
+            "dry-run"
+        );
+        dry.update(&Kind::Group, &id, &group).await.unwrap();
+        dry.delete(&Kind::Group, &id).await.unwrap();
+        dry.update_account(&account, &settings).await.unwrap();
+        dry.set_dns_disabled_groups(&[]).await.unwrap();
+        assert!(dry.create_token("u", "t", 30).await.is_err());
+        assert!(dry.delete_token("u", "t").await.is_err());
+        assert_eq!(
+            dry.writes.into_inner().unwrap(),
+            [
+                "create group".to_string(),
+                format!("update group {id}"),
+                format!("delete group {id}"),
+                "update account".into(),
+                "update dns settings".into(),
+            ]
+        );
+        assert!(world.gateway.writes().is_empty(), "nothing reached NetBird");
+        assert!(world.gateway.object(&id).is_some());
+    }
+
+    #[tokio::test]
+    async fn the_import_cluster_and_store_write_nothing() {
+        let world = World::default();
+        world.cluster.put_secret("ns/s/k", "v");
+        world
+            .cluster
+            .add_claim("NetbirdGroup", "g-1", "NetbirdGroup/a");
+        world.cluster.set_instance_ready(false);
+        let planned = Planned::default();
+        let cluster = Importing {
+            inner: &world.cluster,
+            planned: &planned,
+            instance: &world.instance,
+        };
+        let secret: api::common::SecretKeyRef =
+            serde_json::from_value(serde_json::json!({"namespace": "ns", "name": "s", "key": "k"}))
+                .unwrap();
+        assert_eq!(
+            cluster.secret_value(&secret).await.unwrap().as_deref(),
+            Some("v")
+        );
+        assert!(cluster.write_secret_value(&secret, "w").await.is_err());
+        assert_eq!(world.cluster.secret("ns/s/k").as_deref(), Some("v"));
+        assert_eq!(
+            cluster
+                .claimants("NetbirdGroup", "g-1", &world.instance)
+                .await
+                .unwrap(),
+            ["NetbirdGroup/a"]
+        );
+        let settings = cluster.instance_settings(&world.instance).await.unwrap();
+        assert!(settings.unwrap().ready, "the instance counts as ready");
+
+        let target = look(Held::Free(None)).target;
+        let store = HeldStore {
+            default_backend: api::common::SecretStoreBackend::Kubernetes,
+            held: vec![(target.clone(), BTreeMap::from([("k".into(), "v".into())]))],
+        };
+        let owner = SecretOwner {
+            kind: "NetbirdSetupKey",
+            namespace: Some("vpn"),
+            name: "ci",
+            formerly: None,
+        };
+        assert!(store.exists(&target, &owner).await.unwrap());
+        store
+            .write(&target, &owner, &BTreeMap::new())
+            .await
+            .unwrap();
+        store.delete(&target, &owner).await.unwrap();
+        assert!(store.exists(&target, &owner).await.unwrap(), "still held");
+    }
 }
