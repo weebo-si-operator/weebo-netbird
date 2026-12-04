@@ -2,6 +2,24 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.1.3](https://github.com/weebo-si-operator/weebo-netbird/compare/bd710942f47497abb29e7424a2788b4b2ced32fb..v0.1.3) - 2026-12-04
+#### Features
+- ![BREAKING](https://img.shields.io/badge/BREAKING-red) (**api**) a policy rule states bidirectional, no default - ([579d59f](https://github.com/weebo-si-operator/weebo-netbird/commit/579d59f315aef943ed27acc071f4750a5c7cccca)) - Max Batleforc, Claude Opus 5.5
+- ![BREAKING](https://img.shields.io/badge/BREAKING-red) (**api**) require a name on every network router - ([62ceb32](https://github.com/weebo-si-operator/weebo-netbird/commit/62ceb32ffc445ebe6d7e4416b0f6518447920917)) - Max Batleforc, Claude Opus 5.5
+- (**policy**) sourcePostureChecks by NetBird name - ([6c29d09](https://github.com/weebo-si-operator/weebo-netbird/commit/6c29d09e48ffe6e983636409fc1dcb8f7cc50ec0)) - Max Batleforc, Claude Opus 5.5
+- (**policy**) flag and refuse NetBird policy names given twice - ([b3b0081](https://github.com/weebo-si-operator/weebo-netbird/commit/b3b008176e99368ac758b46afe81dac14413b64c)) - Max Batleforc, Claude Opus 5.5
+#### Bug Fixes
+- (**network**) keep a network resource a policy still names (ResourceInUse) - ([3fa5e11](https://github.com/weebo-si-operator/weebo-netbird/commit/3fa5e11f23e65cfa565c05808ce3e3c165a87bdb)) - Max Batleforc, Claude Opus 5.5
+- (**network**) record resources and routers as soon as they are created - ([bd71094](https://github.com/weebo-si-operator/weebo-netbird/commit/bd710942f47497abb29e7424a2788b4b2ced32fb)) - Max Batleforc, Claude Opus 5.5
+#### Documentation
+- (**handoff**) v0.1.3 state - ([3e1e965](https://github.com/weebo-si-operator/weebo-netbird/commit/3e1e965d99854537d17d88dcf293f3b80f53dbd2)) - Max Batleforc, Claude Opus 5.5
+- (**handoff**) policy names, posture checks, explicit bidirectional - ([810f036](https://github.com/weebo-si-operator/weebo-netbird/commit/810f0360f0ba3f325b37599b1d328670a1290188)) - Max Batleforc, Claude Opus 5.5
+- (**policy**) one resource per rule side, several through a group - ([64d3246](https://github.com/weebo-si-operator/weebo-netbird/commit/64d32467f6b65d5ad0f3f10b76dde59d029caf53)) - Max Batleforc, Claude Opus 5.5
+#### Miscellaneous Chores
+- merge fix/policy (policy names, posture checks, explicit bidirectional) - ([19ee5cf](https://github.com/weebo-si-operator/weebo-netbird/commit/19ee5cfe5dcb2ec292b48382facb1f2a3029014c)) - Max Batleforc, Claude Opus 5.5
+
+- - -
+
 ## [v0.1.2](https://github.com/weebo-si-operator/weebo-netbird/compare/c6223bc8be6e794cb0d4a7285fbb4e6da6d4df69..v0.1.2) - 2026-12-04
 #### Features
 - (**adapters**) meter and bound NetBird API calls per server - ([ec97052](https://github.com/weebo-si-operator/weebo-netbird/commit/ec9705298c96a810ac1cdaf92004d30216997981)) - Max Batleforc, Claude Opus 5.5

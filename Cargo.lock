@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "adapters-inbound"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "adapters-outbound",
  "api",
@@ -30,7 +30,7 @@ dependencies = [
 
 [[package]]
 name = "adapters-outbound"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "api",
  "application",
@@ -151,7 +151,7 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
 name = "api"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "domain",
  "k8s-openapi",
@@ -164,7 +164,7 @@ dependencies = [
 
 [[package]]
 name = "application"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "api",
  "async-trait",
@@ -776,7 +776,7 @@ dependencies = [
 
 [[package]]
 name = "crdgen"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "anyhow",
  "api",
@@ -987,7 +987,7 @@ dependencies = [
 
 [[package]]
 name = "domain"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "weebo-kit-domain",
 ]
@@ -1660,7 +1660,7 @@ dependencies = [
 
 [[package]]
 name = "importer"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "adapters-inbound",
  "adapters-outbound",
@@ -2144,7 +2144,7 @@ checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 
 [[package]]
 name = "netbird-client"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "reqwest",
  "serde",
@@ -2315,7 +2315,7 @@ dependencies = [
 
 [[package]]
 name = "operator"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "adapters-inbound",
  "adapters-outbound",
@@ -3521,7 +3521,7 @@ dependencies = [
 
 [[package]]
 name = "testkit"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "application",
  "async-trait",
