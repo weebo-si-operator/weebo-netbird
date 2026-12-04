@@ -1,4 +1,15 @@
 {
   "title": "weebo-netbird",
-  "pages": ["index", "getting-started", "concepts", "importing", "crds", "reference", "ide"]
+  "pages": [
+    "index",
+    "getting-started",
+    "concepts",
+    "importing",
+    "ide",
+    "---Guides---",
+    "...guides",
+    "---Reference---",
+    "...crds",
+    "reference"
+  ]
 }

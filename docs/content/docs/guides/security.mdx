@@ -1,0 +1,160 @@
+---
+title: Security model
+description: What the operator may do in the cluster and in NetBird, the rules that bound it, and how to fence it with RBAC, TLS and a NetworkPolicy.
+---
+
+The operator holds a NetBird **admin** token and can write Secrets
+anywhere in the cluster. This page explains why, the risk, and what stops
+a namespace from turning that power against another one.
+
+## Trust boundaries
+
+| Who | Can | Bounded by |
+| --- | --- | --- |
+| Cluster admins | The cluster-scoped kinds: `NetbirdInstance`, `NetbirdNamespacePolicy`, `NetbirdGroup`, `NetbirdAccountSettings`, `NetbirdIdentityProvider` | Kubernetes RBAC |
+| Application teams | The namespaced kinds in their namespaces: `NetbirdLocalInstance`, `NetbirdSetupKey`, `NetbirdPolicy`, `NetbirdRoute`, `NetbirdNameserverGroup`, `NetbirdNetwork` | RBAC, **and** the `NetbirdNamespacePolicy` allow-list for CRs bound to a shared `NetbirdInstance` |
+| The operator | Act as a NetBird account admin; read the Secrets CRs reference, write the setup keys and its own token | Its ClusterRole, and the rules below |
+
+**Entering a group is a privilege.** A setup key's `autoGroups`, a
+policy's `destinations`, a route's `peerGroups` decide who reaches what on
+the VPN. Once any `NetbirdNamespacePolicy` exists, a namespaced CR is only
+accepted when a rule allows its kind in its namespace **and** every group
+it puts peers or resources into (`allowedGroups`), and the single peers it
+names (`allowedPeers`); a `Deny` rule always wins. With no policy at all,
+everything is allowed: create one before handing namespaces to teams.
+`rbac.namespacedExample` renders a Role with exactly the namespaced kinds.
+
+A `NetbirdAccountSettings` or `NetbirdIdentityProvider` changes how every
+user logs in: keep them to cluster admins.
+
+## The operator's RBAC
+
+| Resource | Verbs | Why |
+| --- | --- | --- |
+| The `netbird.weebo.io` kinds (+ `/status`, `/finalizers`) | get, list, watch, update, patch | Its own API, cluster-wide |
+| `secrets`, cluster-wide | **get, create, update, patch, delete** — no list, no watch | See below |
+| `events.k8s.io` events | create, patch | An Event on every `Ready` transition and failure |
+| `namespaces` | get | The labels of a namespace, for a `NetbirdLocalInstance` shared through a `namespaceSelector` |
+| `coordination.k8s.io` leases, release namespace only | get, create, update, patch | Leader election (a Role) |
+
+### Why cluster-wide Secrets, and the risk
+
+The operator **reads** Secrets CRs name — the instance token, an identity
+provider's client id and secret, a CA bundle — and **writes** the values
+it emits: setup keys into the namespaces of their CRs, and its own renewed
+token into the instance's `tokenSecretRef`. Both can be in any namespace,
+so a per-namespace Role would mean redeploying RBAC for every team.
+
+It never **lists** or **watches** Secrets: it can only address one whose
+name it already knows, and can't enumerate the cluster's Secrets. But the
+grant itself is broad: anyone who can run code as the operator's
+ServiceAccount (exec into its pod, mount its token, change its image) can
+read, overwrite or delete **any Secret whose name they know**, in any
+namespace. Treat the release namespace like `kube-system`: no workload of
+its own, only cluster admins, and pin the image by digest
+([Verify a release](/docs/guides/verify-release)).
+
+Fully namespaced (`watch.namespace` with `watch.clusterKinds: false`),
+there is no ClusterRole: Secrets are granted in that namespace only.
+`watch.namespace` alone keeps the cluster-wide grant.
+
+### Where a CR may write
+
+- A setup key writes its `secretTargets` into **its own namespace** only;
+  a Vault target stays under `<pathPrefix>/<namespace>/` unless the
+  instance's `pathGrants` opens another path to that namespace. Both are
+  checked by the webhook and again by the reconciler
+  (`SecretTargetFailed`).
+- The operator only overwrites or deletes a Secret it **owns**: labelled
+  `app.kubernetes.io/managed-by: weebo-netbird` and annotated
+  `netbird.weebo.io/owner` naming the CR. A target naming a Secret it
+  doesn't own fails and the Secret is left untouched. Vault paths record
+  their owner in the KV metadata the same way.
+- A `NetbirdLocalInstance` only reads a token Secret labelled
+  `netbird.weebo.io/instance-token: "true"` (`TokenSecretNotAllowed`):
+  being allowed to create one doesn't let a namespace send any other
+  Secret to a URL of its choosing.
+
+## The NetBird token
+
+NetBird has no API role finer than admin: the PAT can change every peer,
+group, policy and user of the account. It lives in one Secret, read by
+the operator only, renewed before expiry (`tokenRotation`), and each
+renewal deletes the previous PAT. Restrict who may read that Secret's
+namespace, and keep it out of Git and of secret managers that would
+re-write it ([Operations](/docs/guides/operations#token-rotation)).
+
+## TLS to NetBird
+
+The token travels in every request's `Authorization` header.
+
+- Use `https://` for every NetBird **outside the cluster**. `http://` is
+  only acceptable for a management Service reached inside the cluster
+  (`http://netbird-management.vpn.svc.cluster.local`), ideally behind a
+  NetworkPolicy or a mesh with mTLS.
+- A private CA: `spec.tls.caSecretRef` (a PEM bundle in a Secret), added
+  on top of the platform trust store. On a `NetbirdLocalInstance`, the CA
+  Secret is in its namespace.
+- **Never `insecureSkipVerify: true` outside the cluster**: anyone on the
+  path could read the admin token. It exists for a throwaway test server.
+
+## What is never logged or published
+
+- **Setup key values** are written to their targets only — never to a
+  status, a condition, an Event or a log line. NetBird itself only shows
+  the first 5 characters afterwards.
+- **PATs** (the operator's token) go to the token Secret only;
+  `status.token` holds the token's NetBird **id** and expiry, not its
+  value.
+- **Identity-provider client secrets** are read from their Secret and
+  sent to NetBird; the status keeps a SHA-256 (`clientSecretHash`) to tell
+  when the Secret changed.
+
+Keep `RUST_LOG` at `info` (the default) in production: debug output of
+HTTP libraries is not meant for a credential-bearing API.
+
+Setup keys are credentials: a `Reusable` key with `expiresIn: 0` and
+`ephemeral: false` is a permanent way into its groups (the webhook warns).
+Prefer ephemeral or expiring keys, and `usageLimit`.
+
+## Admission webhook
+
+- `failurePolicy: Fail` (keep it): while no replica answers, creating or
+  updating the admitted `netbird.weebo.io` kinds — setup keys, policies,
+  routes, nameserver groups, networks, account settings, identity
+  providers — is refused. **Only those kinds**: the webhook's rules match
+  the `netbird.weebo.io` group, so nothing else in the cluster depends on
+  it. The reconcilers re-check everything regardless; `Ignore` would let
+  a disallowed CR be stored and only then refused.
+- It never sees deletes: revoking access never blocks cleanup.
+- With `watch.labelSelector`, a second webhook (`scope.netbird.weebo.io`)
+  refuses an update that takes a managed object out of the selector.
+
+## Network policy
+
+`networkPolicy.enabled=true` renders a NetworkPolicy (or, with
+`networkPolicy.kind: CiliumNetworkPolicy`, a Cilium one) for the operator
+pods. Ingress: the webhook port (8443, from `webhookFrom`, any source by
+default) and the metrics port (9090, `metricsFrom`).
+
+Egress is only restricted with `networkPolicy.egress.enabled=true`; then
+list:
+
+| Destination | Value | Default |
+| --- | --- | --- |
+| Cluster DNS | `egress.dns` | kube-dns, port 53 |
+| The API server | `egress.apiServer.to` | **required** |
+| Every NetBird an instance points at | `egress.netbird` | **none: fill it in**, or instances go `NetbirdUnavailable` |
+| Vault, if a secret store uses it | `egress.vault` | none |
+| Anything else (OTLP collector…) | `egress.extra` | none |
+
+See [Install](/docs/guides/install#network-policy) for an example.
+
+## Supply chain
+
+Images and charts are built by GitHub Actions, scanned, and signed
+keylessly with cosign; see [Verify a release](/docs/guides/verify-release).
+
+## Next
+
+[Troubleshooting](/docs/guides/troubleshooting).

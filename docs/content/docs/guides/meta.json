@@ -1,0 +1,14 @@
+{
+  "title": "Guides",
+  "pages": [
+    "install",
+    "operations",
+    "monitoring",
+    "high-availability",
+    "security",
+    "troubleshooting",
+    "backup",
+    "migration",
+    "verify-release"
+  ]
+}
