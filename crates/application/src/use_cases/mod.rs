@@ -197,14 +197,14 @@ pub async fn instance_ready(env: &Env<'_>) -> Result<(), Failure> {
 
 /// D7, for a namespaced CR bound to a cluster instance: the kind in its
 /// namespace (`NamespaceNotAllowed`), then the groups it enters
-/// (`GroupNotAllowed`). A local instance is bounded by its namespace's own
-/// token instead.
+/// (`GroupNotAllowed`) and the single peers it names. A local instance is
+/// bounded by its namespace's own token instead.
 pub async fn enforce(
     policies: &Policies,
     instance: Option<&BoundInstance>,
     namespace: &str,
     kind: allow_list::Kind,
-    groups: &[String],
+    (groups, peers): (&[String], &[String]),
 ) -> Result<(), Failure> {
     if instance.is_some_and(|i| !i.governed_by_policy()) {
         return Ok(());
@@ -216,10 +216,10 @@ pub async fn enforce(
         .iter()
         .map(|policy| policy.iter().map(|r| r.to_domain()).collect())
         .collect();
-    if let Decision::Denied(why) = allow_list::evaluate(namespace, kind, &[], &rules) {
+    if let Decision::Denied(why) = allow_list::evaluate(namespace, kind, &[], &[], &rules) {
         return Err(Failure::new(ReasonCode::NamespaceNotAllowed, why));
     }
-    match allow_list::evaluate(namespace, kind, groups, &rules) {
+    match allow_list::evaluate(namespace, kind, groups, peers, &rules) {
         Decision::Allowed => Ok(()),
         Decision::Denied(why) => Err(Failure::new(ReasonCode::GroupNotAllowed, why)),
     }
@@ -343,12 +343,24 @@ pub async fn sync(
     remote_id: Option<&str>,
     desired: &Object,
 ) -> Result<Synced, Failure> {
+    sync_or_create(gateway, kind, remote_id, desired, desired).await
+}
+
+/// [`sync`], creating from `created` (a write-only field sent at creation
+/// only, such as a client secret) when the object is new or gone.
+pub async fn sync_or_create(
+    gateway: &dyn RemoteGateway,
+    kind: &Kind,
+    remote_id: Option<&str>,
+    desired: &Object,
+    created: &Object,
+) -> Result<Synced, Failure> {
     let remote = match remote_id {
         Some(id) => gateway.read(kind, id).await?.map(|r| (id, r)),
         None => None,
     };
     let Some((id, remote)) = remote else {
-        let created = gateway.create(kind, desired).await?;
+        let created = gateway.create(kind, created).await?;
         return Ok(Synced {
             id: created.id,
             write: Some(RemoteWrite::Created),

@@ -16,7 +16,7 @@ generic `NetbirdObject` replaced by the v0.1 kinds.
 | --- | --- | --- |
 | `NetbirdInstance` | cluster | external server: `url`, `tokenSecretRef`, `tls`, `secretStore`, `tokenRotation` (D11: `serviceUser`, `renewBefore`, `enabled`); status `version`, `token` |
 | `NetbirdLocalInstance` | namespaced | same, Kubernetes Secrets only, token Secret needs the consent label |
-| `NetbirdNamespacePolicy` | cluster | namespaces × kinds × groups, `effect` (D7) |
+| `NetbirdNamespacePolicy` | cluster | namespaces × kinds × groups × peers, `effect` (D7) |
 | `NetbirdGroup` | cluster | name, drift, rename guard (D3/D4) |
 | `NetbirdAccountSettings` | cluster | one per instance, oldest wins (`AccountSettingsConflict`); DNS disabled-management groups; no delete |
 | `NetbirdIdentityProvider` | cluster | OIDC IdP; secret from a Secret, tracked by SHA-256 (`clientSecretHash`) |
@@ -116,6 +116,15 @@ D27 masked prefix, rate-limit answer, each kind's CRUD.
 
 ## Deviations from the RFC
 
+- **D7**: a `bidirectional` policy rule's `sources` count as groups it
+  enters (traffic flows to them too). A route's or a network router's
+  single `peer` is a second dimension, `allowedPeers`: an `Allow` rule
+  that sets `allowedGroups` allows no named peer but those it lists.
+- **D10 (rotation)**: a rotation cut short (a target write or the old
+  key's delete failed) records the new key and `status.retiredKeyIds`;
+  the next pass copies the new value to every target (or issues another
+  key if no target holds it), then deletes the retired keys. The
+  finalizer deletes them too.
 - **D10**: a setup key's `PUT` applies only `revoked`/`autoGroups`, and
   un-revoking is refused: every other change (and un-revoke) issues a new
   key, behind `allow-disruptive-update` (`DisruptiveUpdateRefused`). The

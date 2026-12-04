@@ -11,7 +11,7 @@
       "items": {
         "properties": {
           "allowedGroups": {
-            "description": "The groups the objects may put peers or resources into: a setup\nkey's `autoGroups`, a route's `peerGroups`, `groups` and\n`accessControlGroups`, a nameserver group's `groups`, a network\nresource's `groups` and a router's `peerGroups`, a policy rule's\n`destinations` and `authorizedGroups` (its `sources` are free).\nNames of `NetbirdGroup`s for `{name}` references, NetBird names for\n`{external}` ones; exact, `*`, or a prefix glob like `exit-node-*`.\nUnset: any. On a `Deny` rule: deny requests entering one of these.",
+            "description": "The groups the objects may put peers or resources into: a setup\nkey's `autoGroups`, a route's `peerGroups`, `groups` and\n`accessControlGroups`, a nameserver group's `groups`, a network\nresource's `groups` and a router's `peerGroups`, a policy rule's\n`destinations` and `authorizedGroups` (its `sources` too when it is\n`bidirectional`).\nNames of `NetbirdGroup`s for `{name}` references, NetBird names for\n`{external}` ones; exact, `*`, or a prefix glob like `exit-node-*`.\nUnset: any. On a `Deny` rule: deny requests entering one of these.",
             "items": {
               "type": "string"
             },
@@ -30,6 +30,14 @@
               ],
               "type": "string"
             },
+            "type": "array"
+          },
+          "allowedPeers": {
+            "description": "The single peers a route's `peer` or a network router's `peer` may\nname (NetBird peer names; exact, `*`, or a prefix glob). Unset: none\nwhen `allowedGroups` is set, else any. On a `Deny` rule: deny\nrequests naming one of these.",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
             "type": "array"
           },
           "effect": {

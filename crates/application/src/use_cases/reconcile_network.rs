@@ -12,27 +12,44 @@ use domain::allow_list;
 use domain::model::{Kind, Network, NetworkResource, NetworkRouter, Object};
 use domain::{Drift, Failure, RemoteWrite};
 
-use super::admission::{check_network, groups_of_network};
+use super::admission::{check_network, groups_of_network, peers_of_network};
 use super::{
     Env, Groups, Outcome, Reconcile, cleanup_one, delete, enforce, instance_ready, invalid,
     namespace_of, peer_id, policy_names, recorded_id, sync,
 };
 
-/// What the network and its parts ended on.
+/// What the network and its parts ended on, kept on a failure too: the
+/// ids already known are recorded, so a retry never creates them again.
 #[derive(Default)]
 struct Parts {
+    /// The network's own write (a part's is a sync of the network).
     write: Option<RemoteWrite>,
     drift: Drift,
+    id: Option<String>,
+    resources: Option<Vec<NamedId>>,
+    routers: Option<Vec<NamedId>>,
 }
 
 impl Parts {
     fn add(&mut self, synced: &super::Synced) {
         if synced.write.is_some() {
-            self.write = synced.write;
+            self.write = self.write.or(Some(RemoteWrite::Drift));
         }
         for f in synced.drift.fields() {
             self.drift.note(f, true);
         }
+    }
+
+    /// The status fields of what is known so far.
+    fn record(self, outcome: Outcome) -> Outcome {
+        let mut outcome = outcome.wrote(self.write).corrected(self.drift);
+        outcome.remote_id = outcome.remote_id.or(self.id);
+        for (field, list) in [("resources", self.resources), ("routers", self.routers)] {
+            if let Some(list) = list {
+                outcome = outcome.field(field, serde_json::to_value(list).unwrap_or_default());
+            }
+        }
+        outcome
     }
 }
 
@@ -43,11 +60,16 @@ fn recorded(list: Option<&Vec<NamedId>>) -> BTreeMap<String, String> {
         .collect()
 }
 
-async fn sync_all(
-    cr: &NetbirdNetwork,
-    env: &Env<'_>,
-    parts: &mut Parts,
-) -> Result<(String, Vec<NamedId>, Vec<NamedId>), Failure> {
+/// The parts synced so far and those still recorded, not yet visited.
+fn known(done: &[NamedId], old: &BTreeMap<String, String>) -> Vec<NamedId> {
+    let rest = old.iter().map(|(name, id)| NamedId {
+        name: name.clone(),
+        id: id.clone(),
+    });
+    done.iter().cloned().chain(rest).collect()
+}
+
+async fn sync_all(cr: &NetbirdNetwork, env: &Env<'_>, parts: &mut Parts) -> Result<(), Failure> {
     let s = &cr.spec;
     let network = Network {
         name: cr.remote_name(),
@@ -60,11 +82,19 @@ async fn sync_all(
         &Object::Network(network),
     )
     .await?;
-    parts.add(&synced);
+    parts.write = synced.write;
+    for f in synced.drift.fields() {
+        parts.drift.note(f, true);
+    }
     let id = synced.id;
+    parts.id = Some(id.clone());
     // A new network has none of the recorded parts.
     let fresh = synced.write == Some(RemoteWrite::Created);
     let status = cr.status.as_ref().filter(|_| !fresh);
+    if fresh {
+        parts.resources = Some(Vec::new());
+        parts.routers = Some(Vec::new());
+    }
     let mut groups = Groups::new(env);
 
     let resource_kind = Kind::NetworkResource {
@@ -80,7 +110,7 @@ async fn sync_all(
             enabled: r.enabled,
             groups: groups.ids(&r.groups).await?,
         };
-        let was = old.remove(&r.name);
+        let was = old.get(&r.name).cloned();
         let synced = sync(
             env.gateway,
             &resource_kind,
@@ -88,16 +118,23 @@ async fn sync_all(
             &Object::NetworkResource(desired),
         )
         .await?;
+        old.remove(&r.name);
         parts.add(&synced);
         resources.push(NamedId {
             name: r.name.clone(),
             id: synced.id,
         });
+        parts.resources = Some(known(&resources, &old));
     }
-    for gone in old.values() {
-        delete(env.gateway, &resource_kind, gone).await?;
+    while let Some((name, gone)) = old.pop_first() {
+        if let Err(f) = delete(env.gateway, &resource_kind, &gone).await {
+            old.insert(name, gone);
+            parts.resources = Some(known(&resources, &old));
+            return Err(f);
+        }
         parts.write = parts.write.or(Some(RemoteWrite::Drift));
     }
+    parts.resources = Some(resources);
 
     let router_kind = Kind::NetworkRouter {
         network: id.clone(),
@@ -117,7 +154,7 @@ async fn sync_all(
             masquerade: r.masquerade,
             enabled: r.enabled,
         };
-        let was = old.remove(&key);
+        let was = old.get(&key).cloned();
         let synced = sync(
             env.gateway,
             &router_kind,
@@ -125,17 +162,24 @@ async fn sync_all(
             &Object::NetworkRouter(desired),
         )
         .await?;
+        old.remove(&key);
         parts.add(&synced);
         routers.push(NamedId {
             name: key,
             id: synced.id,
         });
+        parts.routers = Some(known(&routers, &old));
     }
-    for gone in old.values() {
-        delete(env.gateway, &router_kind, gone).await?;
+    while let Some((name, gone)) = old.pop_first() {
+        if let Err(f) = delete(env.gateway, &router_kind, &gone).await {
+            old.insert(name, gone);
+            parts.routers = Some(known(&routers, &old));
+            return Err(f);
+        }
         parts.write = parts.write.or(Some(RemoteWrite::Drift));
     }
-    Ok((id, resources, routers))
+    parts.routers = Some(routers);
+    Ok(())
 }
 
 #[async_trait::async_trait]
@@ -158,31 +202,24 @@ impl Reconcile for NetbirdNetwork {
                 Some(env.instance),
                 namespace_of(&self.metadata),
                 allow_list::Kind::Network,
-                &groups,
+                (&groups, &peers_of_network(&self.spec)),
             )
             .await?;
             sync_all(self, env, &mut parts).await
         }
         .await;
-        match result {
-            Ok((id, resources, routers)) => {
-                let message = match parts.write {
-                    Some(RemoteWrite::Created) => format!("network {name:?} created"),
-                    Some(_) => format!("network {name:?} synced"),
-                    None if !parts.drift.is_empty() => format!("network {name:?} synced"),
-                    None => format!("network {name:?} in sync"),
-                };
-                Outcome::synced(Some(id), message)
-                    .wrote(parts.write)
-                    .corrected(parts.drift)
-                    .field(
-                        "resources",
-                        serde_json::to_value(resources).unwrap_or_default(),
-                    )
-                    .field("routers", serde_json::to_value(routers).unwrap_or_default())
-            }
+        let message = match (&result, parts.write) {
+            (Err(_), _) => String::new(),
+            (Ok(()), Some(RemoteWrite::Created)) => format!("network {name:?} created"),
+            (Ok(()), Some(_)) => format!("network {name:?} synced"),
+            (Ok(()), None) if !parts.drift.is_empty() => format!("network {name:?} synced"),
+            (Ok(()), None) => format!("network {name:?} in sync"),
+        };
+        let outcome = match result {
+            Ok(()) => Outcome::synced(None, message),
             Err(f) => Outcome::failed(f),
-        }
+        };
+        parts.record(outcome)
     }
 
     async fn cleanup(&self, env: &Env<'_>) -> Result<Option<String>, Failure> {
@@ -242,5 +279,44 @@ mod tests {
         let outcome = cr.reconcile(&world.env()).await;
         assert_eq!(outcome.write, Some(RemoteWrite::Drift));
         assert!(world.gateway.object(&resources[1].id).is_none());
+    }
+
+    #[tokio::test]
+    async fn a_failed_pass_keeps_what_it_created() {
+        let world = World::default();
+        world.cluster.add_group("lan", "g-lan");
+        let mut cr = network(
+            "home",
+            serde_json::json!({
+                "resources": [
+                    {"name": "nas", "address": "192.168.1.10", "groups": [{"name": "lan"}]},
+                    {"name": "printer", "address": "192.168.1.20", "groups": [{"name": "late"}]}
+                ]
+            }),
+        );
+        let outcome = cr.reconcile(&world.env()).await;
+        assert!(outcome.ready.is_err());
+        let id = outcome.remote_id.clone().expect("the network is recorded");
+        let resources: Vec<NamedId> =
+            serde_json::from_value(outcome.status["resources"].clone()).unwrap();
+        assert_eq!(resources.len(), 1, "nas is recorded");
+        cr.status = Some(api::status::Status {
+            remote_id: Some(id.clone()),
+            resources,
+            ..Default::default()
+        });
+
+        world.cluster.add_group("late", "g-late");
+        let outcome = cr.reconcile(&world.env()).await;
+        assert_eq!(
+            outcome.reason(),
+            ReasonCode::Reconciled,
+            "{:?}",
+            outcome.ready
+        );
+        assert_eq!(outcome.remote_id.as_deref(), Some(id.as_str()));
+        // Only the printer was created; the network was not.
+        assert_eq!(outcome.ready.unwrap(), r#"network "home" synced"#);
+        assert_eq!(outcome.write, Some(RemoteWrite::Drift));
     }
 }

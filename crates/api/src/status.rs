@@ -26,6 +26,11 @@ pub struct Status {
     /// only the expiry date).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key_expires_in: Option<u64>,
+    /// A setup key: the keys a rotation replaced but has not deleted yet
+    /// (a target write or the delete failed). The next reconcile writes
+    /// the current key to every target, then deletes them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub retired_key_ids: Vec<String>,
     /// A network: the ids of its resources, by resource name.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub resources: Vec<NamedId>,

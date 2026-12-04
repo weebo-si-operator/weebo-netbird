@@ -64,7 +64,9 @@ weebo_kit_domain::reason_codes! {
         NamespaceNotAllowed,
         /// A `NetbirdNamespacePolicy` allows the kind in this namespace, but
         /// not with one of the groups the CR puts peers or resources into
-        /// (`autoGroups`, `peerGroups`, `groups`, `destinations`…, D7).
+        /// (`autoGroups`, `peerGroups`, `groups`, `destinations`…, D7), or
+        /// not with the single peer a route or router names (`peer`,
+        /// `allowedPeers`).
         GroupNotAllowed,
         /// A `{external: <name>}` group reference names no NetBird group
         /// (yet: groups propagated from JWT appear at the first login).

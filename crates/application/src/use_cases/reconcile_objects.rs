@@ -16,6 +16,7 @@ use domain::model::{
 
 use super::admission::{
     check_nameserver_group, check_policy, check_route, groups_of_policy, groups_of_route,
+    peers_of_route,
 };
 use super::{
     Env, Groups, Outcome, Reconcile, cleanup_one, cluster_failure, enforce, instance_ready,
@@ -120,7 +121,7 @@ impl Reconcile for NetbirdPolicy {
                 Some(env.instance),
                 namespace,
                 allow_list::Kind::Policy,
-                &groups,
+                (&groups, &[]),
             )
             .await?;
             let desired = desired_policy(self, env, namespace).await?;
@@ -167,7 +168,7 @@ impl Reconcile for NetbirdRoute {
                 Some(env.instance),
                 namespace,
                 allow_list::Kind::Route,
-                &groups,
+                (&groups, &peers_of_route(&self.spec)),
             )
             .await?;
             let s = &self.spec;
@@ -235,7 +236,7 @@ impl Reconcile for NetbirdNameserverGroup {
                 Some(env.instance),
                 namespace,
                 allow_list::Kind::NameserverGroup,
-                &groups,
+                (&groups, &[]),
             )
             .await?;
             let desired = NameserverGroup {
@@ -284,6 +285,67 @@ mod tests {
     use crate::test_support::{World, nameserver_group, policy, route};
     use api::namespace_policy::NamespaceRule;
 
+    fn s3_policy(peers: Option<&[&str]>) -> Vec<Vec<NamespaceRule>> {
+        vec![vec![NamespaceRule {
+            namespaces: vec!["vpn".into()],
+            allowed_kinds: vec![
+                api::namespace_policy::NamespacedKind::NetbirdRoute,
+                api::namespace_policy::NamespacedKind::NetbirdPolicy,
+            ],
+            allowed_groups: Some(vec!["rift-s3".into()]),
+            allowed_peers: peers.map(|p| p.iter().map(|p| p.to_string()).collect()),
+            effect: Default::default(),
+        }]]
+    }
+
+    #[tokio::test]
+    async fn a_named_peer_needs_the_policy() {
+        let world = World::default();
+        world.cluster.add_group("rift-s3", "g-s3");
+        world.gateway.add_peer("p1", "prod-gateway");
+        world.cluster.set_policies(s3_policy(None));
+        let cr = route(
+            "lan",
+            serde_json::json!({"network": "10.0.0.0/24", "peer": "prod-gateway",
+                "groups": [{"name": "rift-s3"}]}),
+        );
+        assert_eq!(
+            cr.reconcile(&world.env()).await.reason(),
+            ReasonCode::GroupNotAllowed
+        );
+        world.cluster.set_policies(s3_policy(Some(&["prod-*"])));
+        let outcome = cr.reconcile(&world.env()).await;
+        assert_eq!(
+            outcome.reason(),
+            ReasonCode::Reconciled,
+            "{:?}",
+            outcome.ready
+        );
+    }
+
+    #[tokio::test]
+    async fn a_bidirectional_rule_checks_its_sources() {
+        let world = World::default();
+        world.cluster.add_group("rift-s3", "g-s3");
+        world.cluster.set_policies(s3_policy(None));
+        let spec = |bidirectional: bool| {
+            serde_json::json!({"rules": [{
+                "name": "r", "bidirectional": bidirectional,
+                "sources": [{"external": "weebo_admin"}],
+                "destinations": [{"name": "rift-s3"}]
+            }]})
+        };
+        assert_eq!(
+            policy("p", spec(true))
+                .reconcile(&world.env())
+                .await
+                .reason(),
+            ReasonCode::GroupNotAllowed
+        );
+        let outcome = policy("p", spec(false)).reconcile(&world.env()).await;
+        assert_ne!(outcome.reason(), ReasonCode::GroupNotAllowed);
+    }
+
     #[tokio::test]
     async fn a_policy_resolves_groups_and_resources() {
         let world = World::default();
@@ -328,7 +390,8 @@ mod tests {
         world.cluster.add_group("all", "g-all");
         world.gateway.add_peer("p1", "gw");
         let rule: NamespaceRule = serde_json::from_value(serde_json::json!({
-            "namespaces": ["vpn"], "allowedKinds": ["NetbirdRoute"], "allowedGroups": ["exit", "all"]
+            "namespaces": ["vpn"], "allowedKinds": ["NetbirdRoute"], "allowedGroups": ["exit", "all"],
+            "allowedPeers": ["gw"]
         }))
         .unwrap();
         world.cluster.set_policies(vec![vec![rule]]);

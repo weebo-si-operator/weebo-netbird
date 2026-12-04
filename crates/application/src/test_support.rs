@@ -39,6 +39,7 @@ pub struct FakeGateway {
     key_values: Mutex<BTreeMap<String, String>>,
     next_id: Mutex<u64>,
     failure: Mutex<Option<GatewayError>>,
+    fail_deletes: Mutex<bool>,
     writes: Mutex<Vec<String>>,
     version: Mutex<String>,
     tokens: Mutex<BTreeMap<String, Token>>,
@@ -54,6 +55,7 @@ impl Default for FakeGateway {
             key_values: Mutex::default(),
             next_id: Mutex::default(),
             failure: Mutex::default(),
+            fail_deletes: Mutex::default(),
             writes: Mutex::default(),
             version: Mutex::new("0.84.1".into()),
             tokens: Mutex::default(),
@@ -70,6 +72,11 @@ impl FakeGateway {
         *self.failure.lock().unwrap() = failure;
     }
 
+    /// Every delete fails (a 5xx) until set back to `false`.
+    pub fn fail_deletes(&self, fail: bool) {
+        *self.fail_deletes.lock().unwrap() = fail;
+    }
+
     pub fn set_version(&self, version: &str) {
         *self.version.lock().unwrap() = version.into();
     }
@@ -78,7 +85,7 @@ impl FakeGateway {
         self.objects.lock().unwrap().get(id).map(|(_, o)| o.clone())
     }
 
-    /// The value a setup key was created with.
+    /// The value a setup key was created with, or an IdP's client secret.
     pub fn key_value(&self, id: &str) -> Option<String> {
         self.key_values.lock().unwrap().get(id).cloned()
     }
@@ -219,6 +226,15 @@ impl RemoteGateway for FakeGateway {
             }
         }
         let id = self.new_id();
+        // Held but never read back: `key_value` shows it.
+        if let Object::IdentityProvider(idp) = object
+            && let Some(secret) = &idp.client_secret
+        {
+            self.key_values
+                .lock()
+                .unwrap()
+                .insert(id.clone(), secret.clone());
+        }
         let mut object = stored(object);
         let mut secret = None;
         if let Object::SetupKey(key) = &mut object {
@@ -260,6 +276,9 @@ impl RemoteGateway for FakeGateway {
 
     async fn delete(&self, kind: &Kind, id: &str) -> Result<(), GatewayError> {
         self.check()?;
+        if *self.fail_deletes.lock().unwrap() {
+            return Err(GatewayError::Unavailable("delete refused".into()));
+        }
         {
             let mut objects = self.objects.lock().unwrap();
             if objects.remove(id).is_none() {

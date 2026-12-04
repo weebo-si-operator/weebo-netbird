@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 use super::admission::check_identity_provider;
 use super::{
     Env, Outcome, Reconcile, cleanup_one, cluster_failure, instance_ready, invalid, recorded_id,
-    sync, synced_message,
+    sync_or_create, synced_message,
 };
 
 const KIND: Kind = Kind::IdentityProvider;
@@ -52,13 +52,14 @@ impl Reconcile for NetbirdIdentityProvider {
             let client_id = secret(env, &self.spec.client_id_secret_ref).await?;
             let client_secret = secret(env, &self.spec.client_secret_ref).await?;
             let hashed = hash(&client_secret);
-            let mut desired = IdentityProvider {
+            let created = IdentityProvider {
                 idp_type: self.spec.idp_type.wire().to_string(),
                 name: name.clone(),
                 issuer: self.spec.issuer.clone(),
                 client_id,
                 client_secret: Some(client_secret),
             };
+            let mut desired = created.clone();
             let recorded = self
                 .status
                 .as_ref()
@@ -71,11 +72,13 @@ impl Reconcile for NetbirdIdentityProvider {
                     desired.client_secret = None;
                 }
             }
-            let mut synced = sync(
+            // A recreated IdP (gone from NetBird) gets its secret again.
+            let mut synced = sync_or_create(
                 env.gateway,
                 &KIND,
                 remote_id,
                 &Object::IdentityProvider(desired.clone()),
+                &Object::IdentityProvider(created),
             )
             .await?;
             if secret_changed && synced.write.is_none() && synced.drift.is_empty() {
@@ -139,5 +142,16 @@ mod tests {
         let outcome = cr.reconcile(&world.env()).await;
         assert_eq!(outcome.drift.fields(), ["clientSecret"]);
         assert_eq!(world.gateway.writes().len(), 1);
+
+        // Deleted in NetBird: recreated with its secret, hash unchanged.
+        cr.status.as_mut().unwrap().client_secret_hash = Some(hash("s2"));
+        let id = outcome.remote_id.unwrap();
+        crate::ports::RemoteGateway::delete(&world.gateway, &KIND, &id)
+            .await
+            .unwrap();
+        let outcome = cr.reconcile(&world.env()).await;
+        assert_eq!(outcome.write, Some(RemoteWrite::Created));
+        let id = outcome.remote_id.unwrap();
+        assert_eq!(world.gateway.key_value(&id).as_deref(), Some("s2"));
     }
 }

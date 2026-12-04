@@ -250,6 +250,45 @@ async fn setup_keys_show_their_value_once_and_update_two_fields() {
 }
 
 #[tokio::test]
+async fn a_key_created_revoked_is_never_left_live() {
+    let (server, gw) = gateway().await;
+    Mock::given(method("POST"))
+        .and(path("/api/setup-keys"))
+        .respond_with(ok(json!({"id": "k1", "name": "ci", "type": "reusable", "key": "C34FD-value",
+            "expires": "0001-01-01T00:00:00Z", "revoked": false, "auto_groups": ["g1"], "usage_limit": 0,
+            "ephemeral": true, "allow_extra_dns_labels": false})))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api/setup-keys/k1"))
+        .respond_with(ResponseTemplate::new(503))
+        .mount(&server)
+        .await;
+    let delete = Mock::given(method("DELETE"))
+        .and(path("/api/setup-keys/k1"))
+        .respond_with(ok(json!({})))
+        .expect(1)
+        .mount_as_scoped(&server)
+        .await;
+    let revoked = Object::SetupKey(SetupKey {
+        revoked: true,
+        ..key()
+    });
+    // The revoke fails: the key is deleted, the error returned.
+    assert!(gw.create(&Kind::SetupKey, &revoked).await.is_err());
+    drop(delete);
+    // The delete fails too: the key is returned, for the reconcile to
+    // record and revoke.
+    Mock::given(method("DELETE"))
+        .and(path("/api/setup-keys/k1"))
+        .respond_with(ResponseTemplate::new(503))
+        .mount(&server)
+        .await;
+    let created = gw.create(&Kind::SetupKey, &revoked).await.unwrap();
+    assert_eq!(created.id, "k1");
+}
+
+#[tokio::test]
 async fn policies_send_rules_with_group_ids_and_keep_rule_ids() {
     let (server, gw) = gateway().await;
     Mock::given(method("GET"))

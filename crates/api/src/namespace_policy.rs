@@ -40,12 +40,19 @@ pub struct NamespaceRule {
     /// key's `autoGroups`, a route's `peerGroups`, `groups` and
     /// `accessControlGroups`, a nameserver group's `groups`, a network
     /// resource's `groups` and a router's `peerGroups`, a policy rule's
-    /// `destinations` and `authorizedGroups` (its `sources` are free).
+    /// `destinations` and `authorizedGroups` (its `sources` too when it is
+    /// `bidirectional`).
     /// Names of `NetbirdGroup`s for `{name}` references, NetBird names for
     /// `{external}` ones; exact, `*`, or a prefix glob like `exit-node-*`.
     /// Unset: any. On a `Deny` rule: deny requests entering one of these.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allowed_groups: Option<Vec<String>>,
+    /// The single peers a route's `peer` or a network router's `peer` may
+    /// name (NetBird peer names; exact, `*`, or a prefix glob). Unset: none
+    /// when `allowedGroups` is set, else any. On a `Deny` rule: deny
+    /// requests naming one of these.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allowed_peers: Option<Vec<String>>,
     #[serde(default)]
     pub effect: Effect,
 }
@@ -91,6 +98,7 @@ impl NamespaceRule {
             self.namespaces.clone(),
             self.allowed_kinds.iter().map(|k| k.to_domain()).collect(),
             self.allowed_groups.clone(),
+            self.allowed_peers.clone(),
             effect,
         )
     }

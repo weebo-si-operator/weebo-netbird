@@ -146,16 +146,29 @@ pub fn check_identity_provider(spec: &NetbirdIdentityProviderSpec) -> Result<(),
 }
 
 /// The groups a CR enters, as the namespace policy sees them (D7): a
-/// policy's destinations and SSH groups (its sources are free).
+/// policy's destinations and SSH groups. Its sources are free, unless the
+/// rule is bidirectional: they then receive traffic as well.
 pub fn groups_of_policy(spec: &NetbirdPolicySpec) -> Vec<&GroupRef> {
     spec.rules
         .iter()
         .flat_map(|r| {
+            let sources = r.sources.iter().filter(|_| r.bidirectional);
             r.destinations
                 .iter()
+                .chain(sources)
                 .chain(r.authorized_groups.iter().map(|a| &a.group))
         })
         .collect()
+}
+
+/// The single peers a route or a network's routers name (D7, dimension
+/// `peers`).
+pub fn peers_of_route(spec: &NetbirdRouteSpec) -> Vec<String> {
+    spec.peer.iter().cloned().collect()
+}
+
+pub fn peers_of_network(spec: &NetbirdNetworkSpec) -> Vec<String> {
+    spec.routers.iter().filter_map(|r| r.peer.clone()).collect()
 }
 
 pub fn groups_of_route(spec: &NetbirdRouteSpec) -> Vec<&GroupRef> {

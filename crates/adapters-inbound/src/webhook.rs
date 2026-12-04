@@ -21,7 +21,7 @@ use application::ports::{
 use application::use_cases::admission::{
     check_account_settings, check_identity_provider, check_nameserver_group, check_network,
     check_policy, check_route, check_setup_key, groups_of_network, groups_of_policy,
-    groups_of_route,
+    groups_of_route, peers_of_network, peers_of_route,
 };
 use application::use_cases::{enforce, policy_names};
 use axum::Router;
@@ -82,6 +82,8 @@ struct Reviewed<'a> {
     instance_ref: Option<&'a InstanceRef>,
     status: Option<&'a Status>,
     groups: Vec<&'a GroupRef>,
+    /// The single peers it names (a route's or a router's `peer`).
+    peers: Vec<String>,
     targets: Vec<SecretTarget>,
 }
 
@@ -121,6 +123,7 @@ impl Admission for WebhookState {
                         instance_ref: cr.spec.instance_ref.as_ref(),
                         status: cr.status.as_ref(),
                         groups: cr.spec.auto_groups.iter().collect(),
+                        peers: Vec::new(),
                         targets,
                     },
                 )
@@ -136,6 +139,7 @@ impl Admission for WebhookState {
                         instance_ref: cr.spec.instance_ref.as_ref(),
                         status: cr.status.as_ref(),
                         groups: groups_of_policy(&cr.spec),
+                        peers: Vec::new(),
                         targets: Vec::new(),
                     },
                 )
@@ -151,6 +155,7 @@ impl Admission for WebhookState {
                         instance_ref: cr.spec.instance_ref.as_ref(),
                         status: cr.status.as_ref(),
                         groups: groups_of_route(&cr.spec),
+                        peers: peers_of_route(&cr.spec),
                         targets: Vec::new(),
                     },
                 )
@@ -166,6 +171,7 @@ impl Admission for WebhookState {
                         instance_ref: cr.spec.instance_ref.as_ref(),
                         status: cr.status.as_ref(),
                         groups: cr.spec.groups.iter().collect(),
+                        peers: Vec::new(),
                         targets: Vec::new(),
                     },
                 )
@@ -181,6 +187,7 @@ impl Admission for WebhookState {
                         instance_ref: cr.spec.instance_ref.as_ref(),
                         status: cr.status.as_ref(),
                         groups: groups_of_network(&cr.spec),
+                        peers: peers_of_network(&cr.spec),
                         targets: Vec::new(),
                     },
                 )
@@ -207,7 +214,7 @@ impl WebhookState {
             instance.as_ref(),
             namespace,
             cr.kind,
-            &groups,
+            (&groups, &cr.peers),
         )
         .await
         .map_err(denied)?;

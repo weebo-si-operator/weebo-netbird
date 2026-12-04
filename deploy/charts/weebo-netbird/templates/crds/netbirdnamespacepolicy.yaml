@@ -48,7 +48,8 @@ spec:
                         key's `autoGroups`, a route's `peerGroups`, `groups` and
                         `accessControlGroups`, a nameserver group's `groups`, a network
                         resource's `groups` and a router's `peerGroups`, a policy rule's
-                        `destinations` and `authorizedGroups` (its `sources` are free).
+                        `destinations` and `authorizedGroups` (its `sources` too when it is
+                        `bidirectional`).
                         Names of `NetbirdGroup`s for `{name}` references, NetBird names for
                         `{external}` ones; exact, `*`, or a prefix glob like `exit-node-*`.
                         Unset: any. On a `Deny` rule: deny requests entering one of these.
@@ -66,6 +67,16 @@ spec:
                         - NetbirdNameserverGroup
                         - NetbirdNetwork
                         type: string
+                      type: array
+                    allowedPeers:
+                      description: |-
+                        The single peers a route's `peer` or a network router's `peer` may
+                        name (NetBird peer names; exact, `*`, or a prefix glob). Unset: none
+                        when `allowedGroups` is set, else any. On a `Deny` rule: deny
+                        requests naming one of these.
+                      items:
+                        type: string
+                      nullable: true
                       type: array
                     effect:
                       default: Allow
@@ -184,6 +195,14 @@ spec:
                   - id
                   - name
                   type: object
+                type: array
+              retiredKeyIds:
+                description: |-
+                  A setup key: the keys a rotation replaced but has not deleted yet
+                  (a target write or the delete failed). The next reconcile writes
+                  the current key to every target, then deletes them.
+                items:
+                  type: string
                 type: array
               routers:
                 description: |-

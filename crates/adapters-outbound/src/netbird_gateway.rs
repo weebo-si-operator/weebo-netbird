@@ -529,7 +529,15 @@ impl RemoteGateway for NetbirdGateway {
                         revoked: true,
                         auto_groups: k.auto_groups.clone(),
                     };
-                    self.put(&with(at.clone(), &created.id), &update).await?;
+                    let key_at = with(at.clone(), &created.id);
+                    if let Err(e) = self.put(&key_at, &update).await {
+                        // Never a live key nobody records: deleted, or else
+                        // returned so the reconcile records it and revokes
+                        // it as a drift on its next pass.
+                        if self.client.delete(&key_at).await.is_ok() {
+                            return Err(e);
+                        }
+                    }
                 }
                 created
             }

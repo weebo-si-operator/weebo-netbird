@@ -182,6 +182,14 @@ spec:
                   - name
                   type: object
                 type: array
+              retiredKeyIds:
+                description: |-
+                  A setup key: the keys a rotation replaced but has not deleted yet
+                  (a target write or the delete failed). The next reconcile writes
+                  the current key to every target, then deletes them.
+                items:
+                  type: string
+                type: array
               routers:
                 description: |-
                   A network: the ids of its routers, by router name (`router-<index>`

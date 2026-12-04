@@ -31,6 +31,7 @@ mod tests {
             namespaces: namespaces.iter().map(|n| n.to_string()).collect(),
             allowed_kinds: kinds.to_vec(),
             allowed_groups: None,
+            allowed_peers: None,
             effect: Effect::Allow,
         }
     }
