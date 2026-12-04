@@ -1,0 +1,108 @@
+---
+title: Importing existing objects
+description: Bind CRs to objects NetBird already holds (Terraform, the dashboard), setup keys without rotation.
+---
+
+The operator never adopts an object by name: a CR without `status.remoteId`
+creates its object. To take over what NetBird already holds, write the CR
+paused on the object's id, then run `weebo-netbird-importer` (shipped in
+the operator image, next to the operator).
+
+Every v0.1 kind is imported: `NetbirdGroup`, `NetbirdAccountSettings`,
+`NetbirdIdentityProvider`, `NetbirdSetupKey`, `NetbirdNetwork` (its
+resources and routers too), `NetbirdNameserverGroup`, `NetbirdRoute`,
+`NetbirdPolicy`. Generating the CRs from a Terraform state is not done for
+you: write them as you would for new objects.
+
+## 1. Write the CRs, paused
+
+The `netbird.weebo.io/import-pending` annotation holds the NetBird id
+(`terraform state show`, or the dashboard's URL). While it is set, the
+operator leaves the CR alone.
+
+```yaml
+apiVersion: netbird.weebo.io/v1alpha1
+kind: NetbirdSetupKey
+metadata:
+  name: rift-ci
+  namespace: s3
+  annotations:
+    netbird.weebo.io/import-pending: "d3kq0ab49sqg00dblgsg"
+spec:
+  displayName: rift-ci        # the key's name in NetBird
+  type: Reusable
+  ephemeral: true
+  autoGroups: [{name: rift-ci}]
+  secretTargets:
+    - backend: vault
+      path: risym/vpn
+      key: NETBIRD_SETUP_KEY
+```
+
+For `NetbirdAccountSettings`, the id is the account's (`GET /api/accounts`).
+For a `NetbirdNetwork`, give the network's id: its resources are matched by
+`name`, its routers (NetBird gives them none) in the order NetBird lists
+them. A resource or router the spec doesn't name is left in NetBird,
+unmanaged (reported).
+
+## 2. Dry run
+
+```bash
+weebo-netbird-importer --dry-run
+```
+
+For each paused CR, in dependency order (groups first, policies last), the
+importer checks:
+
+1. the object exists on the CR's instance;
+2. no other CR already holds that id (`RemoteObjectClaimed`);
+3. for a setup key, that every secret target already holds the key's value
+   and is free or already this CR's (below);
+4. that the spec is one the operator can converge to: the CR's own
+   reconcile runs against the object without writing anything. What it
+   would change is reported as the drift its first reconcile corrects. Only
+   what the operator can't fix is refused: a setup key whose immutable
+   fields (`type`, `ephemeral`, `usageLimit`, `expiresIn`,
+   `allowExtraDnsLabels`, the name) differ, which only a new key would
+   carry.
+
+An identity provider always reports `clientSecret`: NetBird never returns
+it, so the first reconcile sends it once.
+
+## 3. Import
+
+```bash
+weebo-netbird-importer [--namespace <ns>] [--vault-jwt-file <path>] [--rotate]
+```
+
+Each accepted CR gets `status.remoteId` (and `status.instance`, a network's
+`resources`/`routers`, a setup key's `keyExpiresIn`), then the annotation
+is lifted and the operator takes over. Remove the annotation from your
+manifests too: a GitOps tool putting it back pauses the CR again. A re-run
+skips what is done; the exit code is non-zero when a CR was refused.
+
+## Setup keys: no rotation
+
+NetBird shows a setup key's value only at its creation, and stores its
+hash. The value held in the target is the only copy, so the importer keeps
+it instead of issuing a new key (no peer to re-register, no CI secret to
+copy):
+
+- the target's value must start with the 5 characters NetBird shows
+  (`ABCDE****`): a mismatch refuses the CR (`SetupKeyValueMismatch`), the
+  usual sign of a wrong id or swapped paths;
+- a **Kubernetes `Secret`** without an owner gets the operator's
+  `app.kubernetes.io/managed-by: weebo-netbird` label and
+  `netbird.weebo.io/owner` annotation; its data is not touched;
+- a **Vault path** without an owner records the CR as owner of the adopted
+  key only (`owner-keys`): the path's other keys (Terraform's) stay out of
+  the operator's later writes. Vault is reached with the instance's
+  `secretStore.vault` and a token of the operator's ServiceAccount:
+  `kubectl create token <operator ServiceAccount> -n <namespace> > jwt` and
+  `--vault-jwt-file jwt`. The path must be one the operator may write
+  (`<pathPrefix>/<namespace>/…`, or opened by `pathGrants`);
+- a target already owned by this CR is left as is; one owned by anyone
+  else refuses the CR;
+- a target holding no value refuses the CR, unless `--rotate`: the CR is
+  then imported and the operator issues a new key on its first reconcile
+  (`SetupKeyRotated`).

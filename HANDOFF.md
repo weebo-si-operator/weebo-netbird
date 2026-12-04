@@ -1,6 +1,8 @@
-# weebo-netbird — handoff (RFC 0010, phase 0 + v0.1.0 scope)
+# weebo-netbird — handoff (RFC 0010, phase 0 + v0.1.0 scope + importer)
 
 State on 2026-12-04. Local commits only: no remote, no tag, no release.
+On weebo-operator-kit **v0.36.0** (`SecretStore::read`, Vault targets
+merged into the path with `owner-keys`).
 Design: weebo-operator-kit `docs/rfc-0010-netbird.md`. Spike findings:
 `docs/spike.md`.
 
@@ -35,23 +37,63 @@ All kinds: `deletionPolicy` (`Delete`/`Orphan`), finalizer,
   `host_cidr`), `validate`, `allow_list`, `token`, `version`.
 - `api`: the eleven CRDs.
 - `application`: ports (`RemoteGateway`, `GatewayFactory`,
-  `ClusterReader`, `SecretValues`), one use case per kind, `admission`
-  (spec checks, groups per kind), `test_support` fakes.
+  `ClusterReader`), one use case per kind, `admission` (spec checks,
+  groups per kind), `import` (the importer's adoption plan), `test_support`
+  fakes. Stored values are read back through the kit's `SecretStore::read`.
 - `adapters-outbound`: `NetbirdGateway` (error mapping, read-modify-PUT),
   `NetbirdGatewayFactory`, `KubeClusterReader`, `NetbirdSecretStoreFactory`.
 - `adapters-inbound`: generic `kinds::run::<K>` controller, instance and
   namespace-policy controllers, webhook.
 - `operator`: wiring. `crdgen`, `testkit` from the template.
+- `importer`: `weebo-netbird-importer` (in both images, next to the
+  operator), see below.
+
+## Importer (D14, D27, the kit's "never adopt by name")
+
+A CR is written paused, `netbird.weebo.io/import-pending: "<NetBird id>"`
+(the annotation carries the id; the kit's `Adopter` then seeds
+`status.remoteId`, as forgejo's importer seeds `forgejoId`). A run takes
+every paused CR, kinds in dependency order (groups, account settings, IdP,
+setup keys, networks, nameserver groups, routes, policies):
+
+1. the object exists (`account()` id for `NetbirdAccountSettings`);
+2. `ClusterReader::claimants`: no other CR records that id on the instance
+   (`RemoteObjectClaimed`);
+3. setup keys: each target `look`ed (K8s Secret / Vault metadata+data):
+   foreign owner → refused, value prefix ≠ NetBird's masked prefix →
+   `SetupKeyValueMismatch`, no value → refused unless `--rotate` (D26);
+4. the CR's own reconcile runs against a dry-run gateway/store (reads go
+   through, writes are recorded): its writes/drift are reported, a setup
+   key it would re-issue (D10 immutable fields) is refused. References to
+   groups/networks accepted earlier in the run resolve to their ids, the
+   instance counts as ready;
+5. unless `--dry-run`: free targets claimed (K8s: managed-by label + owner
+   annotation, resourceVersion-guarded; Vault: `set_owner(path, (id,
+   {key}))`, read back), then `Adopter::adopt` (SSA of name/namespace/spec,
+   status seeded with `remoteId`, `instance`, network `resources`/`routers`,
+   setup key `keyExpiresIn` and the current `rotate-secret` nonce as
+   `lastRotation`), annotation lifted.
+
+Network resources are matched by name; routers (no name in NetBird) are
+paired in NetBird's list order with the spec's, the first reconcile
+correcting what differs; remote parts the spec doesn't name are left
+unmanaged (warned). Docs: `docs/content/docs/importing.mdx`.
 
 ### Tests (all green)
 
 - `task lint`, `task test`, `task test:all`, `task audit`.
-- Unit: domain 19, application 20, api 6, netbird-client 9, inbound 2.
-- Contract (wiremock): 13. Envtest: `setup_key_controller` 1,
-  `watch_scope` 2.
-- `task test:live-netbird`: 2 ignored tests against a real 0.84.1 under
+- Unit: domain 19, application 29 (9 import), api 6, netbird-client 9,
+  inbound 2.
+- Contract (wiremock): gateway 14, importer Vault targets 2. Envtest:
+  `setup_key_controller` 1, `watch_scope` 2, importer `adopt` 1 (dry run,
+  adoption, Secret taken over, claimed id and swapped value refused).
+- `task test:live-netbird`: 3 ignored tests against a real 0.84.1 under
   podman (service-user PAT renewal; CRUD of every v0.1 kind but the
-  IdP, whose issuer must be reachable: checked by hand in the spike).
+  IdP, whose issuer must be reachable: checked by hand in the spike; the
+  importer on envtest: objects created through the API, a setup key in a
+  Secret, 7 CRs imported, then the real controllers reconcile them all to
+  `Ready` with no `weebo_netbird_remote_writes_total` at all — same key
+  id, same value).
 
 ## Verified live (0.84.1)
 
@@ -79,25 +121,24 @@ D27 masked prefix, rate-limit answer, each kind's CRUD.
 
 ## Open points
 
-- **Kit suggestion**: D27 reads the stored value back, but the kit's
-  `SecretStore` has no read: the operator has its own `SecretValues` port
-  (K8s Secret gated by managed-by label + owner annotation; Vault via
-  `owner_of`/`read_path`). A `read` on the kit's store would remove it.
-- A Vault write of one key replaces the other keys at a shared path.
+- Importer limits: Vault targets on the instance's own mount only (no
+  additional mounts, none configured in v0.1); one Vault login per setup
+  key (`shortcut:`); the IdP always reports `clientSecret` drift (sent once
+  on the first reconcile); routers paired by order. A GitOps tool that
+  re-applies the annotation pauses the CR again (documented: drop it from
+  the manifests).
 - Shortcuts (marked `shortcut:` in code): the cluster reader reads the API
   on every call (no reflector cache) and ignores stores' `labelSelector`;
-  Vault additional mounts read as absent; a partly failed rotation stays
-  `SetupKeyValueMismatch` until `rotate-secret`.
+  a partly failed rotation stays `SetupKeyValueMismatch` until
+  `rotate-secret`.
 - No token-expiry metric; many CRD fields lack descriptions (crdgen
   warns); no docs-pages workflow.
-- Importer not written (v0.2 in the RFC plan); weebo5 import table not
-  drawn (weebo5 out of bounds for this run).
+- weebo5 import table not drawn (weebo5 out of bounds for this run).
 
 ## Next steps
 
-- **v0.2.0**: importer (D14 setup-key adoption via the kit's `Adopter`,
-  `RemoteObjectClaimed`), PostureCheck, DnsZone, User, ServiceUser,
-  AccessToken, PeerSettings, audit trigger.
+- **v0.2.0**: PostureCheck, DnsZone, User, ServiceUser, AccessToken,
+  PeerSettings, audit trigger (the importer is done).
 - **v0.3.0**: `NetbirdRoutingPeer`.
 - **v0.4.0**: managed mode (render, keys, `/api/setup` bootstrap, adoption,
   upgrade).
