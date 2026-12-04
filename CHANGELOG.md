@@ -2,6 +2,12 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.1.1](https://github.com/weebo-si-operator/weebo-netbird/compare/9a1ad28b2969ee468ceb3d14361ad1fb159d9dcd..v0.1.1) - 2026-12-04
+#### Bug Fixes
+- (**image**) core-runtime of 2026-12-02, drop the stale exceptions - ([9a1ad28](https://github.com/weebo-si-operator/weebo-netbird/commit/9a1ad28b2969ee468ceb3d14361ad1fb159d9dcd)) - Max Batleforc, Claude Opus 5.5
+
+- - -
+
 ## [v0.1.0](https://github.com/weebo-si-operator/weebo-netbird/compare/e9e9a6a4a125c82430426b13946312bc4428d0cf..v0.1.0) - 2026-12-04
 #### Features
 - (**application**) adoption plan for the importer (D14, D27) - ([4bae61f](https://github.com/weebo-si-operator/weebo-netbird/commit/4bae61f0049e7d0ec63491916cf594c2f1de66bc)) - Max Batleforc, Claude Opus 5.5
