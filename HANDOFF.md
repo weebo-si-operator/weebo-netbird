@@ -181,6 +181,12 @@ D27 masked prefix, rate-limit answer, each kind's CRUD.
   webhook's account-settings check still compares `instanceRef` only, and
   a `NetbirdGroup` reference across two instances of one server is still
   refused (`ReferenceNotReady`).
+- Full-replace `PUT`s (a group rename, account settings, DNS settings)
+  have no ETag in NetBird: the gateway reads the object in the same call,
+  right before its `PUT`, and sends back the peers/resources it read; a
+  `429` retry reads again. A peer joining the group (or a setting changed
+  elsewhere) between that read and the `PUT`, one round trip, is still
+  lost, and nothing restores it: the operator doesn't own membership.
 - No token-expiry metric; many CRD fields lack descriptions (crdgen
   warns); no docs-pages workflow.
 - weebo5 import table not drawn (weebo5 out of bounds for this run).
