@@ -2321,12 +2321,18 @@ dependencies = [
  "adapters-outbound",
  "anyhow",
  "api",
+ "k8s-openapi",
  "kube",
  "rustls",
+ "serde",
+ "serde_json",
+ "testkit",
  "tokio",
  "tracing",
  "uuid",
+ "weebo-kit-perf",
  "weebo-kit-runtime",
+ "wiremock",
 ]
 
 [[package]]
@@ -4194,6 +4200,21 @@ dependencies = [
 name = "weebo-kit-domain"
 version = "0.36.0"
 source = "git+https://github.com/weebo-si-operator/weebo-operator-kit?tag=v0.36.0#ff2a6969743a125d316405f0972edc9bba54ad90"
+
+[[package]]
+name = "weebo-kit-perf"
+version = "0.36.0"
+source = "git+https://github.com/weebo-si-operator/weebo-operator-kit?tag=v0.36.0#ff2a6969743a125d316405f0972edc9bba54ad90"
+dependencies = [
+ "http",
+ "k8s-openapi",
+ "kube",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "weebo-kit-testkit",
+]
 
 [[package]]
 name = "weebo-kit-runtime"

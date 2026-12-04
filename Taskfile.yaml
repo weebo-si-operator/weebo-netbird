@@ -137,6 +137,17 @@ tasks:
       - task: test
       - task: test:integration
 
+  perf:
+    desc: >
+      What the operator costs a cluster (weebo-kit-perf): the release binary
+      against envtest and a fake NetBird — idle, burst, churn, delete of
+      groups, setup keys and policies — checked against the small-cluster
+      budget; report in target/perf/. PERF_OBJECTS (of each kind),
+      PERF_IDLE_SECS; WEEBO_PERF_BASELINE=<previous json>;
+      WEEBO_PERF_REPORT_ONLY=1 to report without failing.
+    cmds:
+      - mise exec -- cargo test --release -p operator --test perf -- --ignored --nocapture
+
   coverage:
     desc: "Line coverage of every test layer (cargo llvm-cov), the live suites included against a podman netbird-server, the binaries' main.rs left out; fails under 90%, writes target/lcov.info"
     cmds:

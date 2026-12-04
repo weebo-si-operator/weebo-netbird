@@ -23,9 +23,9 @@ task docs:build    # lint + static export into out/
   resource budget) are **generated** by the same run, from the operator's
   sources: the `ReasonCode` catalog (`crates/domain/src/error.rs`, its doc
   comments are the "Meaning" column; "What to do" is in the config) and the
-  metric names. Once `task perf` has run, copy its report from
-  `target/perf/` to `perf/weebo-netbird.json` and set `perfReport` in the
-  config: the budget page then shows the measured values.
+  metric names, and the last `task perf` report, copied from `target/perf/`
+  to `perf/weebo-netbird.json` (`.github/workflows/perf.yml` refreshes it
+  every week through a pull request).
 
 ## @weebo/operator-docs
 

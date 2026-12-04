@@ -51,7 +51,12 @@ All kinds: `deletionPolicy` (`Delete`/`Orphan`), finalizer,
   retried after 1, 2, 4 s.
 - `adapters-inbound`: generic `kinds::run::<K>` controller, instance and
   namespace-policy controllers, webhook.
-- `operator`: wiring. `crdgen`, `testkit` from the template.
+- `operator`: wiring; `tests/perf.rs` (`task perf`, weebo-kit-perf): the
+  release binary against envtest and a wiremock NetBird, 100 groups, setup
+  keys and policies each created, idled, changed and deleted, checked
+  against the kit's small-cluster budget; the report is
+  `docs/perf/weebo-netbird.json` (refreshed weekly by `perf.yml`).
+  `crdgen`, `testkit` from the template.
 - `importer`: `weebo-netbird-importer` (in both images, next to the
   operator), see below.
 
