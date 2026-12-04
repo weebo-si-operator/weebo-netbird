@@ -27,11 +27,16 @@ pub struct NetbirdNetworkSpec {
     /// The network's name in NetBird. Default: `metadata.name`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display_name: Option<String>,
+    /// Free text shown next to the network.
     #[serde(default)]
     pub description: String,
+    /// The addresses the network gives access to. The whole list is
+    /// owned: a resource removed from it is deleted.
     #[serde(default)]
     #[schemars(length(max = 64))]
     pub resources: Vec<NetworkResource>,
+    /// The peers that route traffic to the resources. The whole list is
+    /// owned: a router removed from it is deleted.
     #[serde(default)]
     #[schemars(length(max = 16))]
     pub routers: Vec<NetworkRouter>,
@@ -46,6 +51,7 @@ pub struct NetworkResource {
     /// Unique in the network: resources are matched by name.
     #[schemars(length(min = 1))]
     pub name: String,
+    /// Free text shown next to the resource.
     #[serde(default)]
     pub description: String,
     /// An IP, a CIDR or a domain (`*.example.com` allowed).
@@ -53,6 +59,7 @@ pub struct NetworkResource {
     /// The groups the resource is part of (policies reach it through them).
     #[serde(default)]
     pub groups: Vec<GroupRef>,
+    /// `false` keeps the resource but makes it unreachable.
     #[serde(default = "yes")]
     pub enabled: bool,
 }
@@ -74,11 +81,14 @@ pub struct NetworkRouter {
     /// The groups whose peers route the network.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub peer_groups: Vec<GroupRef>,
+    /// Lower wins between routers of the network (1-9999, default 9999).
     #[serde(default = "default_metric")]
     #[schemars(range(min = 1, max = 9999))]
     pub metric: u16,
+    /// The router masquerades the traffic (source NAT).
     #[serde(default = "yes")]
     pub masquerade: bool,
+    /// `false` keeps the router but stops it routing.
     #[serde(default = "yes")]
     pub enabled: bool,
 }

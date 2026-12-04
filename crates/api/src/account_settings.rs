@@ -65,6 +65,8 @@ pub struct NetbirdAccountSettingsSpec {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Expiration {
+    /// Turns the expiration on. `false`: peers never have to log in again
+    /// for this reason.
     pub enabled: bool,
     /// Seconds (a login expiration of one hour at least).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -75,6 +77,7 @@ pub struct Expiration {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct JwtGroups {
+    /// Read the users' groups from `claimName` of their JWT.
     pub enabled: bool,
     /// The JWT claim holding the groups, e.g. `groups`.
     #[serde(default, skip_serializing_if = "Option::is_none")]

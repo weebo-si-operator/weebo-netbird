@@ -40,6 +40,7 @@ spec:
               pooled; a `Deny` always wins.
             properties:
               rules:
+                description: The rules, pooled with those of every other policy.
                 items:
                   properties:
                     allowedGroups:
@@ -58,6 +59,7 @@ spec:
                       nullable: true
                       type: array
                     allowedKinds:
+                      description: The namespaced kinds the rule applies to.
                       items:
                         description: The namespaced kinds a rule may allow.
                         enum:
@@ -80,6 +82,9 @@ spec:
                       type: array
                     effect:
                       default: Allow
+                      description: |-
+                        `Allow` (default) lets matching objects in; `Deny` refuses them,
+                        whatever any `Allow` rule says.
                       enum:
                       - Allow
                       - Deny
@@ -98,6 +103,7 @@ spec:
             - rules
             type: object
           status:
+            description: What the operator observed and recorded for the object.
             nullable: true
             properties:
               clientSecretHash:
@@ -188,8 +194,10 @@ spec:
                   description: A NetBird id, by the name the CR gives it.
                   properties:
                     id:
+                      description: The remote object's id.
                       type: string
                     name:
+                      description: The name the CR gives it.
                       type: string
                   required:
                   - id
@@ -212,8 +220,10 @@ spec:
                   description: A NetBird id, by the name the CR gives it.
                   properties:
                     id:
+                      description: The remote object's id.
                       type: string
                     name:
+                      description: The name the CR gives it.
                       type: string
                   required:
                   - id

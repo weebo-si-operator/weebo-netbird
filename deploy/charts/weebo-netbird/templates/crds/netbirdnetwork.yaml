@@ -43,6 +43,7 @@ spec:
                 type: string
               description:
                 default: ''
+                description: Free text shown next to the network.
                 type: string
               displayName:
                 description: 'The network''s name in NetBird. Default: `metadata.name`.'
@@ -82,6 +83,9 @@ spec:
                   rule: '!has(self.namespace) || !has(self.kind) || self.kind == ''LocalInstance'''
               resources:
                 default: []
+                description: |-
+                  The addresses the network gives access to. The whole list is
+                  owned: a resource removed from it is deleted.
                 items:
                   properties:
                     address:
@@ -89,9 +93,11 @@ spec:
                       type: string
                     description:
                       default: ''
+                      description: Free text shown next to the resource.
                       type: string
                     enabled:
                       default: true
+                      description: '`false` keeps the resource but makes it unreachable.'
                       type: boolean
                     groups:
                       default: []
@@ -132,16 +138,22 @@ spec:
                 type: array
               routers:
                 default: []
+                description: |-
+                  The peers that route traffic to the resources. The whole list is
+                  owned: a router removed from it is deleted.
                 items:
                   properties:
                     enabled:
                       default: true
+                      description: '`false` keeps the router but stops it routing.'
                       type: boolean
                     masquerade:
                       default: true
+                      description: The router masquerades the traffic (source NAT).
                       type: boolean
                     metric:
                       default: 9999
+                      description: Lower wins between routers of the network (1-9999, default 9999).
                       format: uint16
                       maximum: 9999.0
                       minimum: 1.0
@@ -190,6 +202,7 @@ spec:
                 type: array
             type: object
           status:
+            description: What the operator observed and recorded for the object.
             nullable: true
             properties:
               clientSecretHash:
@@ -280,8 +293,10 @@ spec:
                   description: A NetBird id, by the name the CR gives it.
                   properties:
                     id:
+                      description: The remote object's id.
                       type: string
                     name:
+                      description: The name the CR gives it.
                       type: string
                   required:
                   - id
@@ -304,8 +319,10 @@ spec:
                   description: A NetBird id, by the name the CR gives it.
                   properties:
                     id:
+                      description: The remote object's id.
                       type: string
                     name:
+                      description: The name the CR gives it.
                       type: string
                   required:
                   - id

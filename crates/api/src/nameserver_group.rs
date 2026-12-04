@@ -31,6 +31,7 @@ pub struct NetbirdNameserverGroupSpec {
     /// `metadata.name`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display_name: Option<String>,
+    /// Free text shown next to the nameserver group.
     #[serde(default)]
     pub description: String,
     /// Asked in order.
@@ -48,6 +49,7 @@ pub struct NetbirdNameserverGroupSpec {
     /// The domains are also search domains.
     #[serde(default)]
     pub search_domains_enabled: bool,
+    /// `false` keeps the nameserver group but stops pushing it to peers.
     #[serde(default = "yes")]
     pub enabled: bool,
     #[serde(default)]
@@ -62,6 +64,7 @@ pub struct Nameserver {
     /// `Udp`, the only type NetBird knows.
     #[serde(default)]
     pub ns_type: NsType,
+    /// The DNS port (default 53).
     #[serde(default = "default_port")]
     #[schemars(range(min = 1, max = 65535))]
     pub port: u16,

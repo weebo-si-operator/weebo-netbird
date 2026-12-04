@@ -8,6 +8,7 @@
   "description": "Namespace allow-list of the namespaced kinds, enforced by the admission\nwebhook (CREATE/UPDATE) and re-checked by every reconciler before any\nNetBird call. It governs the CRs bound to a `NetbirdInstance` (shared by\nevery namespace); a CR bound to a `NetbirdLocalInstance` is bounded by\nits namespace's own token instead.\n\nWhile no `NetbirdNamespacePolicy` exists, everything is allowed. As soon\nas one exists, a namespaced CR is only accepted if some `Allow` rule\nmatches its namespace and kind and covers every group it puts peers or\nresources into — and no `Deny` rule matches. Rules of every policy are\npooled; a `Deny` always wins.",
   "properties": {
     "rules": {
+      "description": "The rules, pooled with those of every other policy.",
       "items": {
         "properties": {
           "allowedGroups": {
@@ -19,6 +20,7 @@
             "type": "array"
           },
           "allowedKinds": {
+            "description": "The namespaced kinds the rule applies to.",
             "items": {
               "description": "The namespaced kinds a rule may allow.",
               "enum": [
@@ -42,6 +44,7 @@
           },
           "effect": {
             "default": "Allow",
+            "description": "`Allow` (default) lets matching objects in; `Deny` refuses them,\nwhatever any `Allow` rule says.",
             "enum": [
               "Allow",
               "Deny"

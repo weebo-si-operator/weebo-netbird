@@ -26,6 +26,8 @@ pub struct NetbirdIdentityProviderSpec {
     /// `NetbirdInstance`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub instance_ref: Option<InstanceRef>,
+    /// The provider's flavour: `oidc` for any OpenID Connect issuer, or
+    /// one the remote server knows by name.
     #[serde(rename = "type")]
     pub idp_type: IdpType,
     /// The name the login page shows. Default: `metadata.name`.

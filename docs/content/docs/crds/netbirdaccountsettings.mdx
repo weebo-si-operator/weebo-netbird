@@ -80,21 +80,21 @@ spec:
 | --- | --- | --- | --- | --- |
 | `allowGroups` | `string[]` | no |  | Only users in one of these groups may log in. Unset: no opinion. |
 | `claimName` | `string` | no |  | The JWT claim holding the groups, e.g. `groups`. |
-| `enabled` | `boolean` | yes |  |  |
+| `enabled` | `boolean` | yes |  | Read the users' groups from `claimName` of their JWT. |
 
 ### `spec.peerInactivityExpiration` [#spec.peerInactivityExpiration]
 
 | Field | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `duration` | `integer` | no |  | Seconds (a login expiration of one hour at least).<br /><br />Constraints: `minimum: 1` |
-| `enabled` | `boolean` | yes |  |  |
+| `enabled` | `boolean` | yes |  | Turns the expiration on. `false`: peers never have to log in again for this reason. |
 
 ### `spec.peerLoginExpiration` [#spec.peerLoginExpiration]
 
 | Field | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `duration` | `integer` | no |  | Seconds (a login expiration of one hour at least).<br /><br />Constraints: `minimum: 1` |
-| `enabled` | `boolean` | yes |  |  |
+| `enabled` | `boolean` | yes |  | Turns the expiration on. `false`: peers never have to log in again for this reason. |
 
 ## Build a manifest
 

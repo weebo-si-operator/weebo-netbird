@@ -101,6 +101,7 @@
       "type": "string"
     },
     "type": {
+      "description": "The provider's flavour: `oidc` for any OpenID Connect issuer, or\none the remote server knows by name.",
       "enum": [
         "oidc",
         "zitadel",

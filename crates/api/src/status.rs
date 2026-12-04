@@ -4,6 +4,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 pub use weebo_kit_api::{BoundInstance, Condition};
 
+/// What the operator observed and recorded for the object.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
@@ -56,7 +57,9 @@ pub struct Status {
 /// A NetBird id, by the name the CR gives it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct NamedId {
+    /// The name the CR gives it.
     pub name: String,
+    /// The remote object's id.
     pub id: String,
 }
 

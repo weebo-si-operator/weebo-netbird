@@ -38,11 +38,11 @@ spec:
 | Field | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `deletionPolicy` | `string` | no | `"Delete"` | What happens to the NetBird object when its CR is deleted.<br /><br />Values: `"Delete"`, `"Orphan"` |
-| `description` | `string` | no | `""` |  |
+| `description` | `string` | no | `""` | Free text shown next to the policy. |
 | `displayName` | `string` | no |  | The policy's name in NetBird. Default: `metadata.name`. |
-| `enabled` | `boolean` | no | `true` |  |
+| `enabled` | `boolean` | no | `true` | `false` keeps the policy but stops enforcing it. |
 | [`instanceRef`](#spec.instanceRef) | `object` | no |  | The instance this object lives on. Without `kind`, the instance is found by name: a cluster-wide operator looks for a cluster-scoped instance first, then for a local instance in this object's namespace; an operator limited to one namespace only uses local instances of the object's namespace. |
-| [`rules`](#spec.rules) | `object[]` | yes |  | Constraints: `minItems: 1` |
+| [`rules`](#spec.rules) | `object[]` | yes |  | The policy's rules. The whole list is owned, matched by `name`.<br /><br />Constraints: `minItems: 1` |
 
 ### `spec.instanceRef` [#spec.instanceRef]
 
@@ -60,17 +60,17 @@ spec:
 
 | Field | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `action` | `string` | no | `"Accept"` | Values: `"Accept"`, `"Drop"` |
+| `action` | `string` | no | `"Accept"` | `Accept` (default) or `Drop` the matching traffic.<br /><br />Values: `"Accept"`, `"Drop"` |
 | [`authorizedGroups`](#spec.rules.authorizedGroups) | `object[]` | no |  | `NetbirdSsh`: the groups whose users may log in, and as which local users. |
 | `bidirectional` | `boolean` | no | `false` | Traffic allowed both ways. |
-| `description` | `string` | no | `""` |  |
+| `description` | `string` | no | `""` | Free text shown next to the rule. |
 | [`destinationResource`](#spec.rules.destinationResource) | `object` | no |  | A resource of a `NetbirdNetwork` of this namespace as the destination. |
 | [`destinations`](#spec.rules.destinations) | `object[]` | no |  | The groups the traffic goes to. |
-| `enabled` | `boolean` | no | `true` |  |
+| `enabled` | `boolean` | no | `true` | `false` keeps the rule but stops enforcing it. |
 | `name` | `string` | yes |  | Unique in the policy: rules are matched by name.<br /><br />Constraints: `minLength: 1` |
-| [`portRanges`](#spec.rules.portRanges) | `object[]` | no |  |  |
+| [`portRanges`](#spec.rules.portRanges) | `object[]` | no |  | Port ranges, `start` to `end` inclusive; `Tcp` and `Udp` only. |
 | `ports` | `string[]` | no |  | Single ports, `"1"` to `"65535"`; `Tcp` and `Udp` only. |
-| `protocol` | `string` | no | `"All"` | Values: `"All"`, `"Tcp"`, `"Udp"`, `"Icmp"`, `"NetbirdSsh"` |
+| `protocol` | `string` | no | `"All"` | The protocol the rule matches: `All` (default), `Tcp`, `Udp`, `Icmp`, or `NetbirdSsh` (SSH access through the remote server).<br /><br />Values: `"All"`, `"Tcp"`, `"Udp"`, `"Icmp"`, `"NetbirdSsh"` |
 | [`sourceResource`](#spec.rules.sourceResource) | `object` | no |  | A resource of a `NetbirdNetwork` of this namespace as the source. |
 | [`sources`](#spec.rules.sources) | `object[]` | no |  | The groups the traffic comes from. |
 
@@ -119,8 +119,8 @@ spec:
 
 | Field | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `end` | `integer` | yes |  | Constraints: `minimum: 1`, `maximum: 65535` |
-| `start` | `integer` | yes |  | Constraints: `minimum: 1`, `maximum: 65535` |
+| `end` | `integer` | yes |  | Last port of the range, included.<br /><br />Constraints: `minimum: 1`, `maximum: 65535` |
+| `start` | `integer` | yes |  | First port of the range.<br /><br />Constraints: `minimum: 1`, `maximum: 65535` |
 
 ### `spec.rules[].sourceResource` [#spec.rules.sourceResource]
 

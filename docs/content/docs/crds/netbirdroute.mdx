@@ -37,9 +37,9 @@ spec:
 | --- | --- | --- | --- | --- |
 | [`accessControlGroups`](#spec.accessControlGroups) | `object[]` | no |  | Restricts the route to these groups' peers (route ACL). |
 | `deletionPolicy` | `string` | no | `"Delete"` | What happens to the NetBird object when its CR is deleted.<br /><br />Values: `"Delete"`, `"Orphan"` |
-| `description` | `string` | no | `""` |  |
+| `description` | `string` | no | `""` | Free text shown next to the route. |
 | `domains` | `string[]` | no |  | The routed domains. |
-| `enabled` | `boolean` | no | `true` |  |
+| `enabled` | `boolean` | no | `true` | `false` keeps the route but stops pushing it to peers. |
 | [`groups`](#spec.groups) | `object[]` | yes |  | The groups whose peers get the route.<br /><br />Constraints: `minItems: 1` |
 | [`instanceRef`](#spec.instanceRef) | `object` | no |  | The instance this object lives on. Without `kind`, the instance is found by name: a cluster-wide operator looks for a cluster-scoped instance first, then for a local instance in this object's namespace; an operator limited to one namespace only uses local instances of the object's namespace. |
 | `keepRoute` | `boolean` | no | `false` | Domains: keep the resolved IPs routed after the domain changes. |

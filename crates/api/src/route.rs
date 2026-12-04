@@ -36,8 +36,10 @@ pub struct NetbirdRouteSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(min = 1, max = 40))]
     pub network_id: Option<String>,
+    /// Free text shown next to the route.
     #[serde(default)]
     pub description: String,
+    /// `false` keeps the route but stops pushing it to peers.
     #[serde(default = "yes")]
     pub enabled: bool,
     /// The routing peer, by its NetBird name (must be unique).

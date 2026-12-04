@@ -114,6 +114,7 @@
           "type": "string"
         },
         "enabled": {
+          "description": "Read the users' groups from `claimName` of their JWT.",
           "type": "boolean"
         }
       },
@@ -144,6 +145,7 @@
           "type": "integer"
         },
         "enabled": {
+          "description": "Turns the expiration on. `false`: peers never have to log in again\nfor this reason.",
           "type": "boolean"
         }
       },
@@ -164,6 +166,7 @@
           "type": "integer"
         },
         "enabled": {
+          "description": "Turns the expiration on. `false`: peers never have to log in again\nfor this reason.",
           "type": "boolean"
         }
       },

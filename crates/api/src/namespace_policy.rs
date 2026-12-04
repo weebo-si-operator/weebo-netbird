@@ -27,6 +27,7 @@ use crate::status::Status;
 )]
 #[serde(rename_all = "camelCase")]
 pub struct NetbirdNamespacePolicySpec {
+    /// The rules, pooled with those of every other policy.
     pub rules: Vec<NamespaceRule>,
 }
 
@@ -35,6 +36,7 @@ pub struct NetbirdNamespacePolicySpec {
 pub struct NamespaceRule {
     /// Namespace names, `*` for all, or a prefix glob like `team-*`.
     pub namespaces: Vec<String>,
+    /// The namespaced kinds the rule applies to.
     pub allowed_kinds: Vec<NamespacedKind>,
     /// The groups the objects may put peers or resources into: a setup
     /// key's `autoGroups`, a route's `peerGroups`, `groups` and
@@ -53,6 +55,8 @@ pub struct NamespaceRule {
     /// requests naming one of these.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allowed_peers: Option<Vec<String>>,
+    /// `Allow` (default) lets matching objects in; `Deny` refuses them,
+    /// whatever any `Allow` rule says.
     #[serde(default)]
     pub effect: Effect,
 }
