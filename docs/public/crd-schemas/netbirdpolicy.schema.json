@@ -125,8 +125,7 @@
             "type": "array"
           },
           "bidirectional": {
-            "default": false,
-            "description": "Traffic allowed both ways.",
+            "description": "`true`: traffic allowed both ways (the NetBird dashboard's\ndefault); `false`: from the sources to the destinations only.\nRequired, no default: every rule states its direction.",
             "type": "boolean"
           },
           "description": {
@@ -290,6 +289,7 @@
           }
         },
         "required": [
+          "bidirectional",
           "name"
         ],
         "type": "object",

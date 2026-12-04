@@ -24,6 +24,7 @@ metadata:
 spec:
   rules:
     - name: ssh
+      bidirectional: false
       protocol: Tcp
       ports:
         - '22'
@@ -63,7 +64,7 @@ spec:
 | --- | --- | --- | --- | --- |
 | `action` | `string` | no | `"Accept"` | `Accept` (default) or `Drop` the matching traffic.<br /><br />Values: `"Accept"`, `"Drop"` |
 | [`authorizedGroups`](#spec.rules.authorizedGroups) | `object[]` | no |  | `NetbirdSsh`: the groups whose users may log in, and as which local users. |
-| `bidirectional` | `boolean` | no | `false` | Traffic allowed both ways. |
+| `bidirectional` | `boolean` | yes |  | `true`: traffic allowed both ways (the NetBird dashboard's default); `false`: from the sources to the destinations only. Required, no default: every rule states its direction. |
 | `description` | `string` | no | `""` | Free text shown next to the rule. |
 | [`destinationResource`](#spec.rules.destinationResource) | `object` | no |  | A resource of a `NetbirdNetwork` of this namespace as the destination, instead of `destinations`. One resource (NetBird takes one per side); to target several, put them in a group with the network's `resources[].groups` and use `destinations`. |
 | [`destinations`](#spec.rules.destinations) | `object[]` | no |  | The groups the traffic goes to. |

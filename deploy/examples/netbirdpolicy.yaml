@@ -1,5 +1,6 @@
 # An access policy (namespaced): team-a's peers reach its routers over
-# HTTPS and SSH, and ping them both ways. A group NetBird holds but no
+# HTTPS and SSH, and ping them both ways. Every rule states `bidirectional`
+# (no default: NetBird's dashboard defaults to `true`). A group NetBird holds but no
 # NetbirdGroup manages is referenced as `{external: <its NetBird name>}`.
 apiVersion: netbird.weebo.io/v1alpha1
 kind: NetbirdPolicy
@@ -10,6 +11,8 @@ spec:
   description: team-a peers to their routers
   rules:
     - name: https-ssh
+      # Required: from the sources to the destinations only.
+      bidirectional: false
       protocol: Tcp
       ports: ["443", "22"]
       sources:

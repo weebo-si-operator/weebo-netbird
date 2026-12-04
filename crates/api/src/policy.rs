@@ -66,8 +66,9 @@ pub struct PolicyRule {
     /// `Accept` (default) or `Drop` the matching traffic.
     #[serde(default)]
     pub action: RuleAction,
-    /// Traffic allowed both ways.
-    #[serde(default)]
+    /// `true`: traffic allowed both ways (the NetBird dashboard's
+    /// default); `false`: from the sources to the destinations only.
+    /// Required, no default: every rule states its direction.
     pub bidirectional: bool,
     /// The protocol the rule matches: `All` (default), `Tcp`, `Udp`,
     /// `Icmp`, or `NetbirdSsh` (SSH access through the remote server).
@@ -166,7 +167,7 @@ mod tests {
     fn the_rfc_example_parses() {
         let spec: NetbirdPolicySpec = serde_json::from_value(serde_json::json!({
             "displayName": "Rift CI to S3",
-            "rules": [{"name": "rift-ci-s3", "protocol": "Tcp", "ports": ["9000"],
+            "rules": [{"name": "rift-ci-s3", "protocol": "Tcp", "ports": ["9000"], "bidirectional": false,
                        "sources": [{"name": "rift-ci"}], "destinations": [{"name": "rift-s3"}]}],
         }))
         .unwrap();

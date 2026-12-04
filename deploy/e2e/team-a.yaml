@@ -21,6 +21,7 @@ spec:
   description: e2e
   rules:
     - name: https
+      bidirectional: false
       protocol: Tcp
       ports: ["443"]
       sources:

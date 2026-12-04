@@ -205,12 +205,20 @@ pub fn groups_of_network(spec: &NetbirdNetworkSpec) -> Vec<&GroupRef> {
 mod tests {
     use super::*;
 
-    fn policy(rule: serde_json::Value) -> NetbirdPolicySpec {
+    /// A policy of one rule, one way unless the rule says otherwise.
+    fn policy(mut rule: serde_json::Value) -> NetbirdPolicySpec {
+        if rule.get("bidirectional").is_none() {
+            rule["bidirectional"] = false.into();
+        }
         serde_json::from_value(serde_json::json!({ "rules": [rule] })).unwrap()
     }
 
     #[test]
     fn policy_rules() {
+        let missing_direction = serde_json::from_value::<NetbirdPolicySpec>(serde_json::json!({
+            "rules": [{"name": "x", "sources": [{"name": "a"}], "destinations": [{"name": "b"}]}]
+        }));
+        assert!(missing_direction.is_err(), "bidirectional is required");
         let ok = policy(
             serde_json::json!({"name": "ssh", "protocol": "Tcp", "ports": ["22"],
             "sources": [{"name": "a"}], "destinations": [{"external": "b"}]}),
@@ -258,7 +266,7 @@ mod tests {
 
     #[test]
     fn policy_rule_names_ports_and_ssh_groups() {
-        let rule = serde_json::json!({"name": "x", "protocol": "Tcp",
+        let rule = serde_json::json!({"name": "x", "protocol": "Tcp", "bidirectional": false,
             "sources": [{"name": "a"}], "destinations": [{"name": "b"}]});
         let twice: NetbirdPolicySpec = spec(serde_json::json!({"rules": [rule, rule]}));
         refused::<()>(check_policy(&twice), "used twice");

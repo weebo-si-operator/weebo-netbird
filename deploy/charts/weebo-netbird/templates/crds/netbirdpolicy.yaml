@@ -135,8 +135,10 @@ spec:
                         type: object
                       type: array
                     bidirectional:
-                      default: false
-                      description: Traffic allowed both ways.
+                      description: |-
+                        `true`: traffic allowed both ways (the NetBird dashboard's
+                        default); `false`: from the sources to the destinations only.
+                        Required, no default: every rule states its direction.
                       type: boolean
                     description:
                       default: ''
@@ -277,6 +279,7 @@ spec:
                           rule: has(self.name) != has(self.external)
                       type: array
                   required:
+                  - bidirectional
                   - name
                   type: object
                   x-kubernetes-validations:

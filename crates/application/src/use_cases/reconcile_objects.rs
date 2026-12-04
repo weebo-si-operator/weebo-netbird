@@ -426,7 +426,7 @@ mod tests {
         let cr = policy(
             "ssh",
             serde_json::json!({"rules": [{
-                "name": "ssh", "protocol": "Tcp", "ports": ["22"],
+                "name": "ssh", "bidirectional": false, "protocol": "Tcp", "ports": ["22"],
                 "sources": [{"external": "All"}],
                 "destinationResource": {"network": "home", "resource": "nas"}
             }]}),

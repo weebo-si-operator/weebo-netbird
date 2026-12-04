@@ -50,6 +50,10 @@ rules:
     destinations: [{ name: home-storage }]
 ```
 
+Every rule states `bidirectional`: there is no default, since the NetBird
+dashboard defaults to `true` and a rule written or imported without it
+would silently differ.
+
 `sourcePostureChecks` names NetBird posture checks a source peer must pass
 (`{external: <name>}`); left out, the policy keeps whatever the dashboard
 set. NetBird doesn't keep policy names unique: the webhook refuses a

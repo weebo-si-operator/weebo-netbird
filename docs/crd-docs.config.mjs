@@ -54,7 +54,7 @@ ideas behind the fields, start with [Concepts](/docs/concepts).`,
     NetbirdSetupKey: { ephemeral: true, autoGroups: [group("rift-ci")], secretTargets: [{ name: "rift-ci-netbird" }] },
     NetbirdPolicy: {
       rules: [
-        { name: "ssh", protocol: "Tcp", ports: ["22"], sources: [group("devs")], destinations: [group("servers")] },
+        { name: "ssh", bidirectional: false, protocol: "Tcp", ports: ["22"], sources: [group("devs")], destinations: [group("servers")] },
       ],
     },
     NetbirdNetwork: {
