@@ -162,8 +162,9 @@ impl Importable for NetbirdNetwork {
     }
 
     /// The network's resources matched by name; its routers (NetBird
-    /// gives them no name) paired in order, the reconcile correcting what
-    /// differs. A remote part the spec doesn't name is left alone.
+    /// gives them no name) by [`pair_routers`], the
+    /// reconcile correcting what differs. A remote part the spec doesn't
+    /// name is left alone.
     async fn seeds(
         &self,
         id: &str,
@@ -190,16 +191,8 @@ impl Importable for NetbirdNetwork {
                 "network resource {name:?} ({rid}) is not in the spec: left as is"
             ));
         }
-        let kind = Kind::NetworkRouter { network: id.into() };
-        let remote = env.gateway.ids(&kind).await?;
-        let routers: Vec<NamedId> = (self.spec.routers.iter().enumerate())
-            .zip(&remote)
-            .map(|((i, r), rid)| NamedId {
-                name: r.key(i),
-                id: rid.clone(),
-            })
-            .collect();
-        for rid in remote.iter().skip(routers.len()) {
+        let (routers, unnamed) = pair_routers(self, id, env).await?;
+        for rid in unnamed {
             warnings.push(format!(
                 "network router {rid} is not in the spec: left as is"
             ));
@@ -209,6 +202,69 @@ impl Importable for NetbirdNetwork {
         seed.insert("routers".into(), json(&routers)?);
         Ok((seed, warnings))
     }
+}
+
+/// What a router routes through: its peer id, or its peer group ids.
+type Via = (String, std::collections::BTreeSet<String>);
+
+/// The spec's routers paired with NetBird's (which have no name),
+/// and the remote ones left unpaired. A spec router and a remote one
+/// routing through the same peer or peer groups, the only ones to do
+/// so on either side, are paired; the rest in NetBird's list order
+/// (the reconcile then rewrites what differs). A spec router whose
+/// peer or groups don't resolve is paired by order.
+async fn pair_routers(
+    cr: &NetbirdNetwork,
+    network: &str,
+    env: &Env<'_>,
+) -> Result<(Vec<NamedId>, Vec<String>), Failure> {
+    let kind = Kind::NetworkRouter {
+        network: network.into(),
+    };
+    let mut remote: Vec<(String, Option<Via>)> = Vec::new();
+    for rid in env.gateway.ids(&kind).await? {
+        let via = match env.gateway.read(&kind, &rid).await? {
+            Some(Object::NetworkRouter(r)) => Some((r.peer, r.peer_groups.into_iter().collect())),
+            _ => None,
+        };
+        remote.push((rid, via));
+    }
+    let mut groups = super::Groups::new(env);
+    let mut peers = super::Peers::new(env, None, &cr.metadata);
+    let mut wanted: Vec<Option<Via>> = Vec::new();
+    for r in &cr.spec.routers {
+        let peer = match &r.peer {
+            Some(name) => peers.id(name).await.ok(),
+            None => Some(String::new()),
+        };
+        let ids = groups.ids(&r.peer_groups).await.ok();
+        wanted.push(peer.zip(ids.map(|g| g.into_iter().collect())));
+    }
+    let paired: Vec<Option<String>> = (wanted.iter())
+        .map(|via| {
+            let via = via.as_ref()?;
+            let alone = wanted.iter().filter(|w| w.as_ref() == Some(via)).count() == 1;
+            let hits: Vec<&String> = (remote.iter())
+                .filter(|(_, v)| v.as_ref() == Some(via))
+                .map(|(rid, _)| rid)
+                .collect();
+            match hits.as_slice() {
+                [rid] if alone => Some((*rid).clone()),
+                _ => None,
+            }
+        })
+        .collect();
+    remote.retain(|(rid, _)| !paired.contains(&Some(rid.clone())));
+    let mut rest = remote.into_iter().map(|(rid, _)| rid);
+    let routers = (cr.spec.routers.iter().zip(paired))
+        .filter_map(|(r, id)| {
+            Some(NamedId {
+                name: r.name.clone(),
+                id: id.or_else(|| rest.next())?,
+            })
+        })
+        .collect();
+    Ok((routers, rest.collect()))
 }
 
 fn json<T: serde::Serialize>(value: &T) -> Result<Value, Failure> {
@@ -859,7 +915,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_network_matches_its_resources_by_name_and_routers_in_order() {
+    async fn a_network_matches_resources_by_name_and_routers_by_peers_then_order() {
         let world = World::default();
         world.cluster.add_group("lan", "g-lan");
         let net = world.gateway.seed(
@@ -883,23 +939,34 @@ mod tests {
         };
         let nas = world.gateway.seed(parts.clone(), resource("nas"));
         world.gateway.seed(parts, resource("legacy"));
-        let router = world.gateway.seed(
-            Kind::NetworkRouter {
-                network: net.clone(),
-            },
-            Object::NetworkRouter(NetworkRouter {
-                peer: String::new(),
-                peer_groups: vec!["g-lan".into()],
-                metric: 9999,
-                masquerade: true,
-                enabled: true,
-            }),
-        );
+        let router = |group: &str| {
+            world.gateway.seed(
+                Kind::NetworkRouter {
+                    network: net.clone(),
+                },
+                Object::NetworkRouter(NetworkRouter {
+                    peer: String::new(),
+                    peer_groups: vec![group.into()],
+                    metric: 9999,
+                    masquerade: true,
+                    enabled: true,
+                }),
+            )
+        };
+        // Listed first, but routing through `wan`: paired with `wan`.
+        let wan = router("g-wan");
+        let lan = router("g-lan");
+        let spare = router("g-lan");
+        world.cluster.add_group("wan", "g-wan");
+        world.cluster.add_group("dmz", "g-dmz");
         let cr = network(
             "home",
             serde_json::json!({
                 "resources": [{"name": "nas", "address": "192.168.1.10", "groups": [{"name": "lan"}]}],
-                "routers": [{"peerGroups": [{"name": "lan"}]}],
+                "routers": [
+                    {"name": "dmz", "peerGroups": [{"name": "dmz"}]},
+                    {"name": "wan", "peerGroups": [{"name": "wan"}]}
+                ],
             }),
         );
         let plan = plan(
@@ -918,10 +985,13 @@ mod tests {
         );
         assert_eq!(
             plan.seed["routers"],
-            serde_json::json!([{"name": "router-0", "id": router}])
+            serde_json::json!([{"name": "dmz", "id": lan}, {"name": "wan", "id": wan}])
         );
-        assert!(plan.writes.is_empty(), "{:?}", plan.writes);
-        assert_eq!(plan.warnings.len(), 1, "{:?}", plan.warnings);
+        // `dmz` matched nothing: paired by order, rewritten on the first
+        // reconcile; `spare` is left alone.
+        assert_eq!(plan.writes.len(), 1, "{:?}", plan.writes);
+        assert_eq!(plan.warnings.len(), 2, "{:?}", plan.warnings);
+        assert!(plan.warnings[1].contains(&spare), "{:?}", plan.warnings);
     }
 
     #[tokio::test]

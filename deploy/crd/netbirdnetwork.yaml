@@ -157,9 +157,9 @@ spec:
                       type: integer
                     name:
                       description: |-
-                        Matches the router across reconciles. Default: `router-<index>`
-                        (reordering unnamed routers rewrites them).
-                      nullable: true
+                        Unique in the network: routers are matched by name (NetBird gives
+                        them none; the name only lives in `status.routers`).
+                      minLength: 1
                       type: string
                     peer:
                       description: The routing peer, by its NetBird name (must be unique).
@@ -191,6 +191,8 @@ spec:
                         - message: a group reference names a NetbirdGroup (name) or a NetBird group (external), exactly one
                           rule: has(self.name) != has(self.external)
                       type: array
+                  required:
+                  - name
                   type: object
                   x-kubernetes-validations:
                   - message: a router takes a peer or peerGroups, exactly one
@@ -329,9 +331,7 @@ spec:
                   type: string
                 type: array
               routers:
-                description: |-
-                  A network: the ids of its routers, by router name (`router-<index>`
-                  when unnamed).
+                description: 'A network: the ids of its routers, by router name.'
                 items:
                   description: A NetBird id, by the name the CR gives it.
                   properties:

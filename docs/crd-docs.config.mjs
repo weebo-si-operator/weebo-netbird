@@ -59,7 +59,7 @@ ideas behind the fields, start with [Concepts](/docs/concepts).`,
     },
     NetbirdNetwork: {
       resources: [{ name: "nas", address: "192.168.1.10", groups: [group("lan")] }],
-      routers: [{ peerGroups: [group("gateways")] }],
+      routers: [{ name: "gateways", peerGroups: [group("gateways")] }],
     },
     NetbirdRoute: { network: "0.0.0.0/0", peerGroups: [group("exit-nodes")], groups: [group("devs")] },
     NetbirdNameserverGroup: { nameservers: [{ ip: "10.0.0.53" }], primary: true, groups: [group("devs")] },

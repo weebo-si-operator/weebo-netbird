@@ -16,7 +16,8 @@ spec:
     - name: team-a-apps
       address: "*.apps.team-a.internal"
   routers:
-    - peerGroups:
+    - name: team-a
+      peerGroups:
         - name: team-a-routers
       masquerade: true
       metric: 100

@@ -162,8 +162,8 @@ async fn sync_all(cr: &NetbirdNetwork, env: &Env<'_>, parts: &mut Parts) -> Resu
     };
     let mut old = recorded(status.map(|s| &s.routers));
     let mut routers = Vec::with_capacity(s.routers.len());
-    for (i, r) in s.routers.iter().enumerate() {
-        let key = r.key(i);
+    for r in &s.routers {
+        let key = r.name.clone();
         let peer = match &r.peer {
             Some(name) => peers.id(name).await?,
             None => String::new(),
@@ -277,7 +277,7 @@ mod tests {
                     {"name": "nas", "address": "192.168.1.10", "groups": [{"name": "lan"}]},
                     {"name": "printer", "address": "192.168.1.20", "groups": [{"name": "lan"}]}
                 ],
-                "routers": [{"peerGroups": [{"name": "lan"}]}]
+                "routers": [{"name": "lan", "peerGroups": [{"name": "lan"}]}]
             }),
         );
         let outcome = cr.reconcile(&world.env()).await;

@@ -41,9 +41,12 @@ spec:
 
 For `NetbirdAccountSettings`, the id is the account's (`GET /api/accounts`).
 For a `NetbirdNetwork`, give the network's id: its resources are matched by
-`name`, its routers (NetBird gives them none) in the order NetBird lists
-them. A resource or router the spec doesn't name is left in NetBird,
-unmanaged (reported).
+`name`. Its routers have no name in NetBird: a spec router and a NetBird
+router routing through the same `peer` or `peerGroups`, the only ones to do
+so on either side, are paired; the others in the order NetBird lists them
+(the first reconcile rewrites what differs). The spec's router `name` is
+what `status.routers` records from then on. A resource or router the spec
+doesn't name is left in NetBird, unmanaged (reported).
 
 ## 2. Dry run
 

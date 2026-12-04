@@ -41,8 +41,7 @@ pub struct Status {
     /// A network: the ids of its resources, by resource name.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub resources: Vec<NamedId>,
-    /// A network: the ids of its routers, by router name (`router-<index>`
-    /// when unnamed).
+    /// A network: the ids of its routers, by router name.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub routers: Vec<NamedId>,
     /// A route or a network: the NetBird peer each single `peer`

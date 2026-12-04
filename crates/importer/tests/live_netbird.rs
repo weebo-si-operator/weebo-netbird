@@ -359,7 +359,7 @@ async fn terraform_objects_are_imported_and_reconciled_without_a_write() {
             serde_json::json!({
                 "displayName": n("home"), "description": "lab",
                 "resources": [{"name": n("nas"), "address": "192.168.77.10", "groups": devs_ref}],
-                "routers": [{"peerGroups": devs_ref}],
+                "routers": [{"name": "devs", "peerGroups": devs_ref}],
             }),
         ),
     )

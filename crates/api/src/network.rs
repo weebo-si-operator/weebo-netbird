@@ -71,10 +71,10 @@ pub struct NetworkResource {
      "message": "a router takes a peer or peerGroups, exactly one"}
 ]))]
 pub struct NetworkRouter {
-    /// Matches the router across reconciles. Default: `router-<index>`
-    /// (reordering unnamed routers rewrites them).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
+    /// Unique in the network: routers are matched by name (NetBird gives
+    /// them none; the name only lives in `status.routers`).
+    #[schemars(length(min = 1))]
+    pub name: String,
     /// The routing peer, by its NetBird name (must be unique).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub peer: Option<String>,
@@ -97,15 +97,6 @@ fn default_metric() -> u16 {
     9999
 }
 
-impl NetworkRouter {
-    /// The key a router is matched by: its `name`, or `router-<index>`.
-    pub fn key(&self, index: usize) -> String {
-        self.name
-            .clone()
-            .unwrap_or_else(|| format!("router-{index}"))
-    }
-}
-
 impl NetbirdNetwork {
     pub fn remote_name(&self) -> String {
         self.spec
@@ -125,10 +116,16 @@ mod tests {
             "description": "RustFS S3 API, for the Rift of Sym release workflow",
             "resources": [{"name": "rustfs-svc", "address": "rustfs-svc.s3.svc.cluster.local",
                            "groups": [{"name": "rift-s3"}]}],
-            "routers": [{"peerGroups": [{"name": "exit-node-base"}], "masquerade": true}],
+            "routers": [{"name": "exit", "peerGroups": [{"name": "exit-node-base"}], "masquerade": true}],
         }))
         .unwrap();
-        assert_eq!(spec.routers[0].key(0), "router-0");
+        assert!(
+            serde_json::from_value::<NetbirdNetworkSpec>(
+                serde_json::json!({"routers": [{"peer": "gw"}]})
+            )
+            .is_err(),
+            "a router needs a name"
+        );
         assert_eq!(spec.routers[0].metric, 9999);
         assert!(spec.resources[0].enabled);
     }

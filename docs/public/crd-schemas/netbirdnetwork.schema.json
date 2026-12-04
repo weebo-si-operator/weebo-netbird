@@ -149,8 +149,8 @@
             "type": "integer"
           },
           "name": {
-            "description": "Matches the router across reconciles. Default: `router-<index>`\n(reordering unnamed routers rewrites them).",
-            "nullable": true,
+            "description": "Unique in the network: routers are matched by name (NetBird gives\nthem none; the name only lives in `status.routers`).",
+            "minLength": 1,
             "type": "string"
           },
           "peer": {
@@ -189,6 +189,9 @@
             "type": "array"
           }
         },
+        "required": [
+          "name"
+        ],
         "type": "object",
         "x-kubernetes-validations": [
           {

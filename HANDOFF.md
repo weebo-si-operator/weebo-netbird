@@ -30,7 +30,7 @@ generic `NetbirdObject` replaced by the v0.1 kinds.
 | `NetbirdPolicy` | namespaced | rules, groups or network resources as source/destination, ports, SSH |
 | `NetbirdRoute` | namespaced | network or domains, peer or peer groups |
 | `NetbirdNameserverGroup` | namespaced | 1–3 nameservers, primary or domains |
-| `NetbirdNetwork` | namespaced | network + resources + routers, matched by name |
+| `NetbirdNetwork` | namespaced | network + resources + routers, matched by name (router `name` required since 0.1.3); parts recorded in the status as soon as created or deleted |
 
 All kinds: `deletionPolicy` (`Delete`/`Orphan`), finalizer,
 `import-pending`, `Ready` + advisories, `remoteId`, `instance`.
@@ -91,8 +91,10 @@ setup keys, networks, nameserver groups, routes, policies):
    `lastRotation`), annotation lifted.
 
 Network resources are matched by name; routers (no name in NetBird) are
-paired in NetBird's list order with the spec's, the first reconcile
-correcting what differs; remote parts the spec doesn't name are left
+paired with the spec's by what they route through (peer id, or peer group
+ids) when exactly one router on each side has it, the rest in NetBird's
+list order, the first reconcile correcting what differs; `status.routers`
+records the spec's names. Remote parts the spec doesn't name are left
 unmanaged (warned). Docs: `docs/content/docs/importing.mdx`.
 
 ### Tests (all green)
@@ -203,7 +205,8 @@ D27 masked prefix, rate-limit answer, each kind's CRUD.
 - Importer limits: Vault targets on the instance's own mount only (no
   additional mounts, none configured in v0.1); one Vault login per setup
   key (`shortcut:`); the IdP always reports `clientSecret` drift (sent once
-  on the first reconcile); routers paired by order. A GitOps tool that
+  on the first reconcile); routers that no peer/peer groups pair
+  unambiguously are paired by order. A GitOps tool that
   re-applies the annotation pauses the CR again (documented: drop it from
   the manifests).
 - Shortcuts (marked `shortcut:` in code): the cluster reader reads the API

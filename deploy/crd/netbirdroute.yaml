@@ -341,9 +341,7 @@ spec:
                   type: string
                 type: array
               routers:
-                description: |-
-                  A network: the ids of its routers, by router name (`router-<index>`
-                  when unnamed).
+                description: 'A network: the ids of its routers, by router name.'
                 items:
                   description: A NetBird id, by the name the CR gives it.
                   properties:

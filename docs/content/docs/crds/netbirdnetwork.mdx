@@ -29,7 +29,8 @@ spec:
       groups:
         - name: lan
   routers:
-    - peerGroups:
+    - name: gateways
+      peerGroups:
         - name: gateways
 ```
 
@@ -84,7 +85,7 @@ spec:
 | `enabled` | `boolean` | no | `true` | `false` keeps the router but stops it routing. |
 | `masquerade` | `boolean` | no | `true` | The router masquerades the traffic (source NAT). |
 | `metric` | `integer` | no | `9999` | Lower wins between routers of the network (1-9999, default 9999).<br /><br />Constraints: `minimum: 1`, `maximum: 9999` |
-| `name` | `string` | no |  | Matches the router across reconciles. Default: `router-<index>` (reordering unnamed routers rewrites them). |
+| `name` | `string` | yes |  | Unique in the network: routers are matched by name (NetBird gives them none; the name only lives in `status.routers`).<br /><br />Constraints: `minLength: 1` |
 | `peer` | `string` | no |  | The routing peer, by its NetBird name (must be unique). |
 | [`peerGroups`](#spec.routers.peerGroups) | `object[]` | no |  | The groups whose peers route the network. |
 

@@ -97,10 +97,10 @@ pub fn check_network(spec: &NetbirdNetworkSpec) -> Result<(), String> {
         }
         validate::resource_address(&r.address)?;
     }
-    let mut keys = std::collections::BTreeSet::new();
-    for (i, router) in spec.routers.iter().enumerate() {
-        if !keys.insert(router.key(i)) {
-            return Err(format!("router name {:?} is used twice", router.key(i)));
+    let mut names = std::collections::BTreeSet::new();
+    for router in &spec.routers {
+        if !names.insert(&router.name) {
+            return Err(format!("router name {:?} is used twice", router.name));
         }
         validate::exactly_one(
             ("peer", router.peer.is_some()),
@@ -323,7 +323,7 @@ mod tests {
         let net = |v: serde_json::Value| -> NetbirdNetworkSpec { spec(v) };
         let ok = net(serde_json::json!({
             "resources": [{"name": "db", "address": "10.0.0.1", "groups": [{"name": "dbs"}]}],
-            "routers": [{"peerGroups": [{"name": "gw"}]}],
+            "routers": [{"name": "gw", "peerGroups": [{"name": "gw"}]}],
         }));
         assert_eq!(check_network(&ok), Ok(()));
         assert_eq!(groups_of_network(&ok).len(), 2);
@@ -337,8 +337,9 @@ mod tests {
             serde_json::json!({"routers": [{"name": "r", "peer": "a"}, {"name": "r", "peer": "b"}]}),
         );
         refused::<()>(check_network(&routers), "used twice");
-        let both =
-            net(serde_json::json!({"routers": [{"peer": "a", "peerGroups": [{"name": "gw"}]}]}));
+        let both = net(
+            serde_json::json!({"routers": [{"name": "r", "peer": "a", "peerGroups": [{"name": "gw"}]}]}),
+        );
         assert!(check_network(&both).is_err());
     }
 
