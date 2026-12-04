@@ -139,7 +139,19 @@ D27 masked prefix, rate-limit answer, each kind's CRUD.
   `NamespaceNotAllowed`), `GroupAmbiguous`, `GroupInUse`,
   `DisruptiveUpdateRefused`, `SecretTargetFailed`,
   `SetupKeyValueMismatch`, `SetupKeyRotated`, `TokenRotated`,
-  `InstanceNotReady`.
+  `InstanceNotReady`, `TokenRotationRefused`, `InsecureConnection`.
+- **D11 (token)**: without a recorded id, the token in use is the one
+  stamped last only when no other token of the service user was used
+  within a minute of it (a shared service user: `TokenRotationRefused`,
+  nothing renewed nor deleted). Rotation is refused too when the token
+  Secret has an owner, a foreign `managed-by` (Helm included), Argo CD or
+  Flux tracking, or when NetBird's expiry doesn't parse; the new value is
+  read back before the old token is deleted (reverted: the new token is
+  dropped). `renewBefore` ≤ `8736h` (CRD CEL rule and reconcile).
+  `weebo_netbird_token_expiry_timestamp_seconds{kind, netbird_instance}`
+  (from the instance stores, `status.token.expiresAt`) feeds the chart's
+  `WeeboNetbirdTokenExpiringSoon` (< 14 days for 1h). With rotation
+  disabled the gauge shows only a token recorded earlier.
 - Per-target `key` on setup-key targets: a wrapper around the kit's
   `SecretTarget` (it has no key field).
 - `sourcePostureChecks` not in v0.1 (remote ones kept on write).
@@ -158,7 +170,7 @@ D27 masked prefix, rate-limit answer, each kind's CRUD.
   on every call (no reflector cache) and ignores stores' `labelSelector`;
   two `NetbirdAccountSettings` created at once both apply until the
   webhook's one-per-instance check is the only guard.
-- No token-expiry metric; many CRD fields lack descriptions (crdgen
+- Many CRD fields lack descriptions (crdgen
   warns); no docs-pages workflow.
 - weebo5 import table not drawn (weebo5 out of bounds for this run).
 

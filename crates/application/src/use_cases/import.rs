@@ -611,6 +611,12 @@ impl ClusterReader for Importing<'_> {
     ) -> Result<Option<String>, ClusterError> {
         self.inner.secret_value(secret).await
     }
+    async fn secret_manager(
+        &self,
+        secret: &api::common::SecretKeyRef,
+    ) -> Result<Option<String>, ClusterError> {
+        self.inner.secret_manager(secret).await
+    }
     async fn write_secret_value(
         &self,
         _secret: &api::common::SecretKeyRef,

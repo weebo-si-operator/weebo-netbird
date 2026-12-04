@@ -130,15 +130,30 @@ fn default_kubernetes_auth_mount() -> String {
     "kubernetes".to_string()
 }
 
-/// D11: the operator renews its own token before it expires.
+/// D11: the operator renews its own token before it expires: it creates a
+/// new one, writes it to the token Secret, reads it back, then deletes the
+/// old one. It refuses (`TokenRotationRefused`, nothing created nor
+/// deleted) when another controller manages that Secret — an owner
+/// (ExternalSecret, SealedSecret…), an `app.kubernetes.io/managed-by`
+/// other than `weebo-netbird` (Helm included), Argo CD
+/// (`argocd.argoproj.io/instance`, `argocd.argoproj.io/tracking-id`) or Flux
+/// tracking — since it would put the old value back once the old token is
+/// gone; when the Secret didn't keep the new value; and when it can't tell
+/// its own token among the service user's (give it a service user of its
+/// own).
 #[derive(Serialize, Deserialize, Clone, Debug, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
+#[schemars(extend("x-kubernetes-validations" = [{
+    "rule": "!has(self.renewBefore) || (duration(self.renewBefore) > duration('0s') && duration(self.renewBefore) <= duration('8736h'))",
+    "message": "renewBefore must be above 0 and at most 8736h (364 days): tokens last 365 days"
+}]))]
 pub struct TokenRotation {
     /// Renew the token. Turn off when a third party writes the token
-    /// Secret (an ExternalSecret would undo the renewal).
+    /// Secret (the token then has to be renewed there).
     #[serde(default = "yes")]
     pub enabled: bool,
-    /// How long before its expiry the token is renewed, e.g. `720h`.
+    /// How long before its expiry the token is renewed, e.g. `720h`; at
+    /// most `8736h` (a new token lasts 365 days).
     #[serde(default = "default_renew_before")]
     #[schemars(regex(pattern = r"^([0-9]+[hms])+$"))]
     pub renew_before: String,
@@ -185,6 +200,15 @@ mod tests {
         let r: TokenRotation = serde_json::from_value(serde_json::json!({})).unwrap();
         assert_eq!(r, TokenRotation::default());
         assert!(r.enabled);
+        // The CEL bound is the reconcile's.
+        let schema = serde_json::to_value(schemars::schema_for!(TokenRotation)).unwrap();
+        let rule = schema["x-kubernetes-validations"][0]["rule"]
+            .as_str()
+            .unwrap();
+        assert!(rule.contains(&format!(
+            "'{}h'",
+            domain::token::MAX_RENEW_BEFORE_SECS / 3600
+        )));
     }
 
     #[test]

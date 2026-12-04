@@ -28,7 +28,9 @@ pub use self::NetbirdInstanceSpec as InstanceSpec;
 #[serde(rename_all = "camelCase")]
 pub struct NetbirdInstanceSpec {
     /// Base URL of the NetBird server, the API being `<url>/api`, e.g.
-    /// `http://netbird-management.vpn.svc.cluster.local`.
+    /// `https://netbird.example.com`. Plain `http://`, or
+    /// `tls.insecureSkipVerify`, towards a host outside the cluster shows
+    /// `InsecureConnection`.
     pub url: String,
     /// A personal access token of a NetBird service user (role `admin`),
     /// sent as `Authorization: Token`. Read on every reconcile: rotating it

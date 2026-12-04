@@ -96,7 +96,7 @@ async fn seed(client: &Client) {
     let secrets: Api<Secret> = Api::namespaced(client.clone(), NS);
     for secret in [
         json!({"metadata": {"name": "token"}, "stringData": {"token": "nbp_token\n", "pem": "not a certificate"}, "data": {"bad": "/w=="}}),
-        json!({"metadata": {"name": "local-token", "labels": {"netbird.weebo.io/instance-token": "true"}}, "stringData": {"token": "nbp_local"}}),
+        json!({"metadata": {"name": "local-token", "labels": {"netbird.weebo.io/instance-token": "true", "argocd.argoproj.io/instance": "vpn"}}, "stringData": {"token": "nbp_local"}}),
     ] {
         secrets
             .create(
@@ -263,6 +263,27 @@ async fn kube_adapters_read_instances_secrets_and_claims() {
     assert_eq!(reader.secret_value(&key("absent")).await.unwrap(), None);
     let e = reader.secret_value(&key("bad")).await.unwrap_err();
     assert!(e.0.contains("not UTF-8"), "{e}");
+    assert_eq!(reader.secret_manager(&key("token")).await.unwrap(), None);
+    assert!(
+        reader
+            .secret_manager(&SecretKeyRef {
+                name: "local-token".into(),
+                ..key("token")
+            })
+            .await
+            .unwrap()
+            .is_some_and(|m| m.contains("argocd"))
+    );
+    assert_eq!(
+        reader
+            .secret_manager(&SecretKeyRef {
+                name: "absent".into(),
+                ..key("k")
+            })
+            .await
+            .unwrap(),
+        None
+    );
     reader
         .write_secret_value(&key("written"), "v1")
         .await

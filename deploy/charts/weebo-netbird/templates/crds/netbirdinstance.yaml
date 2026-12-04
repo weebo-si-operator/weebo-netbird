@@ -222,11 +222,13 @@ spec:
                     default: true
                     description: |-
                       Renew the token. Turn off when a third party writes the token
-                      Secret (an ExternalSecret would undo the renewal).
+                      Secret (the token then has to be renewed there).
                     type: boolean
                   renewBefore:
                     default: 720h
-                    description: How long before its expiry the token is renewed, e.g. `720h`.
+                    description: |-
+                      How long before its expiry the token is renewed, e.g. `720h`; at
+                      most `8736h` (a new token lasts 365 days).
                     pattern: ^([0-9]+[hms])+$
                     type: string
                   serviceUser:
@@ -237,6 +239,9 @@ spec:
                     minLength: 1
                     type: string
                 type: object
+                x-kubernetes-validations:
+                - message: 'renewBefore must be above 0 and at most 8736h (364 days): tokens last 365 days'
+                  rule: '!has(self.renewBefore) || (duration(self.renewBefore) > duration(''0s'') && duration(self.renewBefore) <= duration(''8736h''))'
               tokenSecretRef:
                 description: |-
                   A personal access token of a NetBird service user (role `admin`),
@@ -257,7 +262,9 @@ spec:
               url:
                 description: |-
                   Base URL of the NetBird server, the API being `<url>/api`, e.g.
-                  `http://netbird-management.vpn.svc.cluster.local`.
+                  `https://netbird.example.com`. Plain `http://`, or
+                  `tls.insecureSkipVerify`, towards a host outside the cluster shows
+                  `InsecureConnection`.
                 type: string
             required:
             - tokenSecretRef

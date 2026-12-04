@@ -557,7 +557,8 @@ async fn the_operator_finds_itself_and_renews_its_token() {
     Mock::given(method("GET"))
         .and(path("/api/users/u1/tokens"))
         .respond_with(ok(json!([{"id": "t1", "name": "weebo-netbird-operator", "expiration_date": "2027-12-01T00:00:00Z",
-            "created_by": "u0", "created_at": "2026-12-01T00:00:00Z", "last_used": "2026-12-04T10:00:00Z"}])))
+            "created_by": "u0", "created_at": "2026-12-01T00:00:00Z", "last_used": "2026-12-04T10:00:00Z"},
+            {"id": "t0", "name": "odd", "expiration_date": "next year", "created_by": "u0", "created_at": "2026-12-01T00:00:00Z"}])))
         .mount(&server)
         .await;
     Mock::given(method("POST"))
@@ -580,7 +581,9 @@ async fn the_operator_finds_itself_and_renews_its_token() {
         .unwrap();
     assert_eq!(user, "u1");
     let tokens = gw.tokens(&user).await.unwrap();
-    assert!(tokens[0].last_used.is_some() && tokens[0].expires_at > 0);
+    assert!(tokens[0].last_used.is_some() && tokens[0].expires_at.is_some_and(|at| at > 0));
+    // A date that doesn't parse is unknown, never "expired at 0".
+    assert_eq!(tokens[1].expires_at, None);
     let new = gw
         .create_token(&user, "weebo-netbird-operator", 365)
         .await

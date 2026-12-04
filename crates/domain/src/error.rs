@@ -103,6 +103,20 @@ weebo_kit_domain::reason_codes! {
         /// The operator's token expires in less than 14 days and its
         /// renewal failed (or is disabled). Advisory.
         TokenExpiringSoon,
+        /// The token is due for renewal but the operator won't renew it:
+        /// it can't tell its own token among the service user's (no
+        /// recorded id and several used at once: give the operator a
+        /// service user of its own), NetBird reports no readable expiry,
+        /// or another controller manages the token Secret (ownerReferences,
+        /// a foreign `app.kubernetes.io/managed-by`, Argo CD or Flux
+        /// tracking) or put the old value back. Nothing is created nor
+        /// deleted. Advisory.
+        TokenRotationRefused,
+        /// The instance's `url` is plain `http://`, or `tls.insecureSkipVerify`
+        /// is on, for a host outside the cluster (not `localhost`, a bare
+        /// name, `*.svc` nor `*.svc.cluster.local`): the token crosses the
+        /// network unprotected. Advisory.
+        InsecureConnection,
         /// A Kubernetes API call of the operator itself failed (reading a
         /// CR or a Secret, patching a status, the finalizer) — retried.
         KubernetesApiError,
@@ -150,6 +164,8 @@ impl ReasonCode {
         match self {
             ReasonCode::Reconciled
             | ReasonCode::TokenExpiringSoon
+            | ReasonCode::TokenRotationRefused
+            | ReasonCode::InsecureConnection
             | ReasonCode::Created
             | ReasonCode::DriftCorrected
             | ReasonCode::SetupKeyRotated
@@ -179,6 +195,8 @@ mod tests {
         let expected = [
             ReasonCode::Reconciled,
             ReasonCode::TokenExpiringSoon,
+            ReasonCode::TokenRotationRefused,
+            ReasonCode::InsecureConnection,
             ReasonCode::Created,
             ReasonCode::DriftCorrected,
             ReasonCode::SetupKeyRotated,

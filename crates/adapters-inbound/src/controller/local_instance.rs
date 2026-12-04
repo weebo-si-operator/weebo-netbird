@@ -39,6 +39,8 @@ async fn reconcile(obj: Arc<LocalInstance>, ctx: Arc<Ctx>) -> Result<Action, Err
         Ok(gateway) => match token_of(obj.as_ref()) {
             Ok(secret) => {
                 let token = InstanceToken {
+                    url: obj.spec.external.as_ref().map_or("", |e| e.url.as_str()),
+                    insecure_skip_verify: obj.spec.tls.insecure_skip_verify,
                     rotation: &obj.spec.token_rotation,
                     secret: &secret,
                     recorded: obj.status.as_ref().and_then(|s| s.token.as_ref()),

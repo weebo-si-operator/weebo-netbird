@@ -77,8 +77,8 @@ pub struct Created {
 pub struct Token {
     pub id: String,
     pub name: String,
-    /// Unix seconds.
-    pub expires_at: i64,
+    /// Unix seconds; `None` when NetBird's date doesn't parse.
+    pub expires_at: Option<i64>,
     /// Unix seconds; stamped by every request made with the token.
     pub last_used: Option<i64>,
 }
@@ -272,6 +272,11 @@ pub trait ClusterReader: Send + Sync {
     ) -> Result<Vec<String>, ClusterError>;
     /// The value under `key` of a `Secret`, `None` when missing.
     async fn secret_value(&self, secret: &SecretKeyRef) -> Result<Option<String>, ClusterError>;
+    /// What else manages a `Secret`, `None` when nothing does: an owner
+    /// (ExternalSecret, SealedSecret…), a foreign
+    /// `app.kubernetes.io/managed-by`, Argo CD or Flux tracking. Such a
+    /// controller puts its own value back over the operator's.
+    async fn secret_manager(&self, secret: &SecretKeyRef) -> Result<Option<String>, ClusterError>;
     /// Writes `value` under `key` of an existing `Secret` (the instance's
     /// token, renewed).
     async fn write_secret_value(

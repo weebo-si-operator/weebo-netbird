@@ -114,13 +114,14 @@ impl FakeGateway {
         });
     }
 
-    pub fn seed_token(&self, id: &str, expires_at: i64, last_used: Option<i64>) {
+    /// `expires_at`: `None` for a date NetBird sent that didn't parse.
+    pub fn seed_token(&self, id: &str, expires_at: impl Into<Option<i64>>, last_used: Option<i64>) {
         self.tokens.lock().unwrap().insert(
             id.into(),
             Token {
                 id: id.into(),
                 name: "seeded".into(),
-                expires_at,
+                expires_at: expires_at.into(),
                 last_used,
             },
         );
@@ -387,7 +388,7 @@ impl RemoteGateway for FakeGateway {
         let token = Token {
             id: id.clone(),
             name: name.into(),
-            expires_at: NOW + i64::from(days) * 86400,
+            expires_at: Some(NOW + i64::from(days) * 86400),
             last_used: None,
         };
         self.tokens
@@ -418,6 +419,8 @@ pub struct FakeCluster {
     instance_ready: Mutex<bool>,
     secrets: Mutex<BTreeMap<String, String>>,
     fail_writes: Mutex<bool>,
+    revert_writes: Mutex<bool>,
+    secret_manager: Mutex<Option<String>>,
     policies: Mutex<Vec<Vec<NamespaceRule>>>,
     /// `(kind, remote id)` → the CRs claiming it.
     claims: Mutex<BTreeMap<(String, String), Vec<String>>>,
@@ -432,6 +435,8 @@ impl Default for FakeCluster {
             instance_ready: Mutex::new(true),
             secrets: Mutex::default(),
             fail_writes: Mutex::default(),
+            revert_writes: Mutex::default(),
+            secret_manager: Mutex::default(),
             policies: Mutex::default(),
             claims: Mutex::default(),
         }
@@ -495,6 +500,17 @@ impl FakeCluster {
 
     pub fn secret(&self, key: &str) -> Option<String> {
         self.secrets.lock().unwrap().get(key).cloned()
+    }
+
+    /// What `secret_manager` reports for every Secret.
+    pub fn set_secret_manager(&self, manager: Option<&str>) {
+        *self.secret_manager.lock().unwrap() = manager.map(str::to_string);
+    }
+
+    /// Every write to `key` is undone at once (a GitOps controller putting
+    /// its value back).
+    pub fn revert_writes(&self, revert: bool) {
+        *self.revert_writes.lock().unwrap() = revert;
     }
 
     pub fn fail_writes(&self, fail: bool) {
@@ -572,6 +588,10 @@ impl ClusterReader for FakeCluster {
         Ok(self.secret(&secret_key(secret)))
     }
 
+    async fn secret_manager(&self, _secret: &SecretKeyRef) -> Result<Option<String>, ClusterError> {
+        Ok(self.secret_manager.lock().unwrap().clone())
+    }
+
     async fn write_secret_value(
         &self,
         secret: &SecretKeyRef,
@@ -579,6 +599,9 @@ impl ClusterReader for FakeCluster {
     ) -> Result<(), ClusterError> {
         if *self.fail_writes.lock().unwrap() {
             return Err(ClusterError("write refused".into()));
+        }
+        if *self.revert_writes.lock().unwrap() {
+            return Ok(());
         }
         self.put_secret(&secret_key(secret), value);
         Ok(())

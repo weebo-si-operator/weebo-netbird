@@ -106,6 +106,8 @@ async fn run(telemetry: &telemetry::Telemetry) -> anyhow::Result<()> {
     // keeps them warm, and the controllers start from stores that already
     // listed.
     let watches = controller::spawn_watches(&client, &scope, &health);
+    // `<prefix>_token_expiry_timestamp_seconds`, from the instance stores.
+    controller::register_token_expiry_gauge(&watches);
     let cluster_store = watches.get::<Instance>().map(SharedWatch::store);
     let local_store = watches.get::<LocalInstance>().map(SharedWatch::store);
     let instances = Arc::new(

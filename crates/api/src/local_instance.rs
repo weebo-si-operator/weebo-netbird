@@ -55,7 +55,9 @@ pub struct NetbirdLocalInstanceSpec {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ExternalNetbird {
-    /// Base URL of the NetBird server, the API being `<url>/api`.
+    /// Base URL of the NetBird server, the API being `<url>/api`. Plain
+    /// `http://`, or `tls.insecureSkipVerify`, towards a host outside the
+    /// cluster shows `InsecureConnection`.
     pub url: String,
     /// A personal access token of a NetBird service user, in a `Secret` of
     /// this namespace labelled `netbird.weebo.io/instance-token: "true"`

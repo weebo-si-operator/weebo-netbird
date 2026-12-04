@@ -350,7 +350,7 @@ fn set_account(s: &mut m::AccountSettings, d: &AccountSettings) {
 
 fn token_of(t: m::Token) -> Token {
     Token {
-        expires_at: unix(&t.expiration_date).unwrap_or_default(),
+        expires_at: unix(&t.expiration_date),
         last_used: t.last_used.as_deref().and_then(unix),
         id: t.id,
         name: t.name,
