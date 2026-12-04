@@ -1,0 +1,147 @@
+---
+title: NetbirdPolicy
+description: >-
+  A NetBird access-control policy, its rules embedded (NetBird has no endpoint
+  per rule, D8): the whole list is owned, compared by rule name.
+full: true
+---
+
+- **API version:** `netbird.weebo.io/v1alpha1`
+- **Scope:** Namespaced
+- **Short names:** none
+
+A NetBird access-control policy, its rules embedded (NetBird has no
+endpoint per rule, D8): the whole list is owned, compared by rule name.
+
+## Example
+
+```yaml
+apiVersion: netbird.weebo.io/v1alpha1
+kind: NetbirdPolicy
+metadata:
+  name: my-policy
+  namespace: team-a
+spec:
+  rules:
+    - name: ssh
+      protocol: Tcp
+      ports:
+        - '22'
+      sources:
+        - name: devs
+      destinations:
+        - name: servers
+```
+
+## Spec fields
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `deletionPolicy` | `string` | no | `"Delete"` | What happens to the NetBird object when its CR is deleted.<br /><br />Values: `"Delete"`, `"Orphan"` |
+| `description` | `string` | no | `""` |  |
+| `displayName` | `string` | no |  | The policy's name in NetBird. Default: `metadata.name`. |
+| `enabled` | `boolean` | no | `true` |  |
+| [`instanceRef`](#spec.instanceRef) | `object` | no |  | The instance this object lives on. Without `kind`, the instance is found by name: a cluster-wide operator looks for a cluster-scoped instance first, then for a local instance in this object's namespace; an operator limited to one namespace only uses local instances of the object's namespace. |
+| [`rules`](#spec.rules) | `object[]` | yes |  | Constraints: `minItems: 1` |
+
+### `spec.instanceRef` [#spec.instanceRef]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `kind` | `string` | no |  | The kind of instance a reference designates.<br /><br />Values: `"Instance"`, `"LocalInstance"` |
+| `name` | `string` | yes |  | `metadata.name` of the instance. |
+| `namespace` | `string` | no |  | Namespace of a `LocalInstance`. Defaults to this object's own; required on a cluster-scoped object. Another namespace's local instance must share itself with this one (its `sharedWith`). |
+
+**Rules**
+
+- namespace only applies to kind LocalInstance — `!has(self.namespace) || !has(self.kind) || self.kind == 'LocalInstance'`
+
+### `spec.rules[]` [#spec.rules]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `action` | `string` | no | `"Accept"` | Values: `"Accept"`, `"Drop"` |
+| [`authorizedGroups`](#spec.rules.authorizedGroups) | `object[]` | no |  | `NetbirdSsh`: the groups whose users may log in, and as which local users. |
+| `bidirectional` | `boolean` | no | `false` | Traffic allowed both ways. |
+| `description` | `string` | no | `""` |  |
+| [`destinationResource`](#spec.rules.destinationResource) | `object` | no |  | A resource of a `NetbirdNetwork` of this namespace as the destination. |
+| [`destinations`](#spec.rules.destinations) | `object[]` | no |  | The groups the traffic goes to. |
+| `enabled` | `boolean` | no | `true` |  |
+| `name` | `string` | yes |  | Unique in the policy: rules are matched by name.<br /><br />Constraints: `minLength: 1` |
+| [`portRanges`](#spec.rules.portRanges) | `object[]` | no |  |  |
+| `ports` | `string[]` | no |  | Single ports, `"1"` to `"65535"`; `Tcp` and `Udp` only. |
+| `protocol` | `string` | no | `"All"` | Values: `"All"`, `"Tcp"`, `"Udp"`, `"Icmp"`, `"NetbirdSsh"` |
+| [`sourceResource`](#spec.rules.sourceResource) | `object` | no |  | A resource of a `NetbirdNetwork` of this namespace as the source. |
+| [`sources`](#spec.rules.sources) | `object[]` | no |  | The groups the traffic comes from. |
+
+**Rules**
+
+- a rule takes sources or a sourceResource, exactly one — `(has(self.sources) && size(self.sources) > 0) != has(self.sourceResource)`
+- a rule takes destinations or a destinationResource, exactly one — `(has(self.destinations) && size(self.destinations) > 0) != has(self.destinationResource)`
+
+### `spec.rules[].authorizedGroups[]` [#spec.rules.authorizedGroups]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| [`group`](#spec.rules.authorizedGroups.group) | `object` | yes |  | A NetBird group: a `NetbirdGroup` of this operator (`name`), or a group NetBird already has and nobody declares (`external`, its NetBird name: the groups JWT propagation creates). An external group is read only, resolved to its id on every reconcile. |
+| `localUsers` | `string[]` | no | `[]` | Local users of the destination peers. Empty: any. |
+
+### `spec.rules[].authorizedGroups[].group` [#spec.rules.authorizedGroups.group]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `external` | `string` | no |  | The name of a group in NetBird no `NetbirdGroup` declares.<br /><br />Constraints: `minLength: 1`, `maxLength: 253` |
+| `name` | `string` | no |  | `metadata.name` of a `NetbirdGroup` (cluster-scoped).<br /><br />Constraints: `minLength: 1`, `maxLength: 253` |
+
+**Rules**
+
+- a group reference names a NetbirdGroup (name) or a NetBird group (external), exactly one — `has(self.name) != has(self.external)`
+
+### `spec.rules[].destinationResource` [#spec.rules.destinationResource]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `network` | `string` | yes |  | `metadata.name` of a `NetbirdNetwork` of this namespace. |
+| `resource` | `string` | yes |  | The `name` of one of its `resources`. |
+
+### `spec.rules[].destinations[]` [#spec.rules.destinations]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `external` | `string` | no |  | The name of a group in NetBird no `NetbirdGroup` declares.<br /><br />Constraints: `minLength: 1`, `maxLength: 253` |
+| `name` | `string` | no |  | `metadata.name` of a `NetbirdGroup` (cluster-scoped).<br /><br />Constraints: `minLength: 1`, `maxLength: 253` |
+
+**Rules**
+
+- a group reference names a NetbirdGroup (name) or a NetBird group (external), exactly one — `has(self.name) != has(self.external)`
+
+### `spec.rules[].portRanges[]` [#spec.rules.portRanges]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `end` | `integer` | yes |  | Constraints: `minimum: 1`, `maximum: 65535` |
+| `start` | `integer` | yes |  | Constraints: `minimum: 1`, `maximum: 65535` |
+
+### `spec.rules[].sourceResource` [#spec.rules.sourceResource]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `network` | `string` | yes |  | `metadata.name` of a `NetbirdNetwork` of this namespace. |
+| `resource` | `string` | yes |  | The `name` of one of its `resources`. |
+
+### `spec.rules[].sources[]` [#spec.rules.sources]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `external` | `string` | no |  | The name of a group in NetBird no `NetbirdGroup` declares.<br /><br />Constraints: `minLength: 1`, `maxLength: 253` |
+| `name` | `string` | no |  | `metadata.name` of a `NetbirdGroup` (cluster-scoped).<br /><br />Constraints: `minLength: 1`, `maxLength: 253` |
+
+**Rules**
+
+- a group reference names a NetbirdGroup (name) or a NetBird group (external), exactly one — `has(self.name) != has(self.external)`
+
+## Build a manifest
+
+Answer the questions and fill in the fields: the YAML preview updates as you type, ready to copy or download and `kubectl apply`.
+
+<CrdForm kind="NetbirdPolicy" />

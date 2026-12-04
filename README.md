@@ -1,12 +1,24 @@
 # weebo-netbird
 
-Kubernetes operator managing Netbird objects as CRDs, built on
+Kubernetes operator managing the inside of a self-hosted NetBird as CRDs, built on
 [weebo-operator-kit](https://github.com/weebo-si-operator/weebo-operator-kit).
 
-| Kind                | Scope      | What it does                                                       |
-| ------------------- | ---------- | ------------------------------------------------------------------ |
-| `NetbirdInstance` | Cluster    | A Netbird to drive: its URL and API token (`tokenSecretRef`) |
-| `NetbirdObject`   | Namespaced | An object of that Netbird, created, updated and deleted with the CR |
+| Kind                      | Scope      | What it does |
+| ------------------------- | ---------- | ------------ |
+| `NetbirdInstance`         | Cluster    | A NetBird to drive: URL, operator token (renewed by the operator), secret store |
+| `NetbirdLocalInstance`    | Namespaced | A namespace's own NetBird (`spec.external`) |
+| `NetbirdNamespacePolicy`  | Cluster    | Which namespaces may create which kinds, entering which groups |
+| `NetbirdAccountSettings`  | Cluster    | The account's settings and DNS management groups (one per instance) |
+| `NetbirdIdentityProvider` | Cluster    | An identity provider of the account |
+| `NetbirdGroup`            | Cluster    | A group |
+| `NetbirdSetupKey`         | Namespaced | A setup key, its value written to Secrets/Vault |
+| `NetbirdPolicy`           | Namespaced | An access policy, its rules embedded |
+| `NetbirdRoute`            | Namespaced | A network or DNS route |
+| `NetbirdNameserverGroup`  | Namespaced | A nameserver group |
+| `NetbirdNetwork`          | Namespaced | A network with its resources and routers |
+
+Docs site: `docs/` (`task docs`). State of the project: `HANDOFF.md`.
+Spike findings on NetBird 0.84.1: `docs/spike.md`.
 
 ## Layout
 
@@ -14,11 +26,12 @@ Hexagonal, one crate per layer, same rules as every weebo operator:
 
 | Crate               | Holds                                                                    |
 | ------------------- | ------------------------------------------------------------------------ |
-| `domain`            | the reason codes (`reason_codes!`), no dependency                        |
+| `netbird-client`    | the hand-written NetBird REST client (typed on owned fields, the rest kept) |
+| `domain`            | the reason codes, the owned model, drift, validation, allow-list, version and token rules |
 | `api`               | the CRD types (`#[derive(CustomResource)]`), the kit's shared field types |
-| `application`       | ports (`RemoteGateway`, `GatewayFactory`) and the `reconcile_*` use cases |
-| `adapters-outbound` | the Netbird HTTP gateway — **the placeholder to replace with the real client** — and its factory |
-| `adapters-inbound`  | the controllers and the webhook router (health routes only for now)       |
+| `application`       | ports (`RemoteGateway`, `ClusterReader`, `SecretValues`…), the `Reconcile` use cases, admission checks |
+| `adapters-outbound` | the NetBird gateway, its factory, the cluster reader, the secret stores |
+| `adapters-inbound`  | the controllers (one generic for every remote kind) and the admission webhook |
 | `operator`          | the binary: telemetry, leader election, webhook server, controllers      |
 | `crdgen`            | writes `deploy/crd/` from `api` (CRDs, and `links.json` for the CRD IDE)  |
 | `testkit`           | envtest and fakes for the integration tests                               |
@@ -27,29 +40,15 @@ Hexagonal, one crate per layer, same rules as every weebo operator:
 chart: `templates/_params.tpl` holds what is the operator's own (group,
 kinds, env, egress), `values.yaml` follows the kit's values contract.
 
-## First steps
-
-The project is licensed `Apache-2.0` (`Cargo.toml`, the image's labels):
-add the matching `LICENSE.md`.
-
-```bash
-task init     # toolchain (mise) and mise.lock — commit it, cog.toml from the kit, git hooks
-task doctor   # envtest prerequisites
-task recu     # CRDs (crdgen) and their copies in the chart
-task test:all # unit, contract and envtest tests — creates Cargo.lock: commit it
-```
-
-Then replace the placeholder REST shape of
-`crates/adapters-outbound/src/http_gateway.rs` with the real
-Netbird API, and grow `NetbirdObject` into the real kinds.
-
 ## Tasks
 
 ```bash
 task lint        # fmt --check, clippy -D warnings, actionlint, hadolint
 task lint:helm   # helm lint + the kit's smoke renders
 task test        # unit + contract tests
-task test:all    # + envtest integration tests
+task test:all    # + contract (wiremock) and envtest integration tests
+task test:live-netbird  # the gateway against netbird-server 0.84.1 in podman
+task docs        # the docs site (docs/)
 task coverage    # cargo llvm-cov, fails under 85%
 task audit       # cargo-deny + trivy + trivy config
 task kit:sync TAG=vX.Y.Z  # move to another kit release (crates, tasks, CI, chart, cog.toml)

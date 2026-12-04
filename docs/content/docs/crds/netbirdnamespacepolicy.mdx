@@ -1,0 +1,63 @@
+---
+title: NetbirdNamespacePolicy
+description: >-
+  Namespace allow-list of the namespaced kinds, enforced by the admission
+  webhook (CREATE/UPDATE) and re-checked by every reconciler before any NetBird
+  call.
+full: true
+---
+
+- **API version:** `netbird.weebo.io/v1alpha1`
+- **Scope:** Cluster
+- **Short names:** none
+- **Guide:** [The allow-list](/docs/concepts#the-allow-list)
+
+Namespace allow-list of the namespaced kinds, enforced by the admission
+webhook (CREATE/UPDATE) and re-checked by every reconciler before any
+NetBird call. It governs the CRs bound to a `NetbirdInstance` (shared by
+every namespace); a CR bound to a `NetbirdLocalInstance` is bounded by
+its namespace's own token instead.
+
+While no `NetbirdNamespacePolicy` exists, everything is allowed. As soon
+as one exists, a namespaced CR is only accepted if some `Allow` rule
+matches its namespace and kind and covers every group it puts peers or
+resources into — and no `Deny` rule matches. Rules of every policy are
+pooled; a `Deny` always wins.
+
+## Example
+
+```yaml
+apiVersion: netbird.weebo.io/v1alpha1
+kind: NetbirdNamespacePolicy
+metadata:
+  name: my-namespacepolicy
+spec:
+  rules:
+    - namespaces:
+        - rift
+      allowedKinds:
+        - NetbirdSetupKey
+      allowedGroups:
+        - rift-*
+```
+
+## Spec fields
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| [`rules`](#spec.rules) | `object[]` | yes |  |  |
+
+### `spec.rules[]` [#spec.rules]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `allowedGroups` | `string[]` | no |  | The groups the objects may put peers or resources into: a setup key's `autoGroups`, a route's `peerGroups`, `groups` and `accessControlGroups`, a nameserver group's `groups`, a network resource's `groups` and a router's `peerGroups`, a policy rule's `destinations` and `authorizedGroups` (its `sources` are free). Names of `NetbirdGroup`s for `{name}` references, NetBird names for `{external}` ones; exact, `*`, or a prefix glob like `exit-node-*`. Unset: any. On a `Deny` rule: deny requests entering one of these. |
+| `allowedKinds` | `string[]` | yes |  | Values: `"NetbirdSetupKey"`, `"NetbirdPolicy"`, `"NetbirdRoute"`, `"NetbirdNameserverGroup"`, `"NetbirdNetwork"` |
+| `effect` | `string` | no | `"Allow"` | Values: `"Allow"`, `"Deny"` |
+| `namespaces` | `string[]` | yes |  | Namespace names, `*` for all, or a prefix glob like `team-*`. |
+
+## Build a manifest
+
+Answer the questions and fill in the fields: the YAML preview updates as you type, ready to copy or download and `kubectl apply`.
+
+<CrdForm kind="NetbirdNamespacePolicy" />

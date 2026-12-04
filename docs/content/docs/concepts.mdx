@@ -1,0 +1,45 @@
+---
+title: Concepts
+description: Instances, group references, the allow-list, setup keys, drift.
+---
+
+## Instances
+
+A `NetbirdInstance` (cluster-scoped) or `NetbirdLocalInstance` (a
+namespace's own, `spec.external`) names a NetBird and its token. Every
+other CR binds to one through `instanceRef` and waits for its `Ready`.
+The operator checks NetBird's version on every pass, and renews its own
+token (`tokenRotation`) inside `renewBefore`.
+
+## Group references
+
+Wherever a CR puts peers or resources into a group, it says
+`{name: <NetbirdGroup>}` (a group the cluster declares) or
+`{external: <NetBird name>}` (a group that exists in NetBird: `All`, or one
+propagated from the identity provider). NetBird keeps group names unique
+at creation only: an external name matching several groups is refused.
+
+## The allow-list
+
+A `NetbirdNamespacePolicy` says which namespaces may create which
+namespaced kinds, and which groups those may enter (setup key auto groups,
+route groups, policy destinations…). Enforced at admission and again on
+every reconcile. Without any policy, everything is allowed; CRs bound to a
+`NetbirdLocalInstance` are bounded by that namespace's own token instead.
+
+## Setup keys
+
+NetBird shows a setup key once, when it is created. The operator writes it
+to every `secretTargets` entry (a Kubernetes Secret or a Vault path, each
+with its `key`), and issues a new one when a target lost it, on a
+`netbird.weebo.io/rotate-secret` nonce, or for a change NetBird can't apply
+to a key in place (type, ephemeral, expiry, usage limit, un-revoking),
+which needs `netbird.weebo.io/allow-disruptive-update: "true"`. Each pass
+also checks every target still starts with the key's 5 visible characters.
+
+## Drift
+
+Every reconcile reads the remote object back and writes only the fields
+that differ; a write NetBird applies as a full replacement sends back
+every field the operator doesn't own as read. A correction is announced by
+a `DriftCorrected` Event naming the fields.

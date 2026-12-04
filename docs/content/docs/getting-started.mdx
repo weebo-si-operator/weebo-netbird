@@ -1,0 +1,53 @@
+---
+title: Getting started
+description: Connect a NetBird, then declare a group and a setup key.
+---
+
+## 1. A token
+
+The operator talks to NetBird with a personal access token of an **admin
+service user** named `weebo-netbird-operator` (the name `tokenRotation`
+looks for: it renews the token itself before it expires).
+
+```bash
+# With an admin's token (the dashboard, or the PAT /api/setup returns):
+curl -sX POST https://netbird.example.com/api/users -H "Authorization: Token $ADMIN" \
+  -d '{"name":"weebo-netbird-operator","role":"admin","is_service_user":true,"auto_groups":[]}'
+curl -sX POST https://netbird.example.com/api/users/$USER_ID/tokens -H "Authorization: Token $ADMIN" \
+  -d '{"name":"weebo-netbird-operator","expires_in":365}'
+kubectl -n netbird create secret generic netbird-operator-token --from-literal=token=nbp_…
+```
+
+## 2. The instance
+
+```yaml
+apiVersion: netbird.weebo.io/v1alpha1
+kind: NetbirdInstance
+metadata:
+  name: main
+spec:
+  url: https://netbird.example.com
+  tokenSecretRef: { name: netbird-operator-token, namespace: netbird, key: token }
+```
+
+`Ready: True` once NetBird answers with a supported version.
+
+## 3. A group and a setup key
+
+```yaml
+apiVersion: netbird.weebo.io/v1alpha1
+kind: NetbirdGroup
+metadata:
+  name: rift-ci
+---
+apiVersion: netbird.weebo.io/v1alpha1
+kind: NetbirdSetupKey
+metadata:
+  name: rift-ci
+  namespace: rift
+spec:
+  ephemeral: true
+  autoGroups: [{ name: rift-ci }]
+```
+
+The key lands in the Secret `rift/rift-ci`, under `NB_SETUP_KEY`.

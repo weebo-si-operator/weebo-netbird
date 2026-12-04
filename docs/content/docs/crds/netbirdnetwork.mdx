@@ -1,0 +1,110 @@
+---
+title: NetbirdNetwork
+description: >-
+  A NetBird network, its resources and routers embedded (D6): they only make
+  sense in it.
+full: true
+---
+
+- **API version:** `netbird.weebo.io/v1alpha1`
+- **Scope:** Namespaced
+- **Short names:** none
+
+A NetBird network, its resources and routers embedded (D6): they only
+make sense in it. Their ids are kept in `status.resources` and
+`status.routers`; one removed from the spec is deleted.
+
+## Example
+
+```yaml
+apiVersion: netbird.weebo.io/v1alpha1
+kind: NetbirdNetwork
+metadata:
+  name: my-network
+  namespace: team-a
+spec:
+  resources:
+    - name: nas
+      address: 192.168.1.10
+      groups:
+        - name: lan
+  routers:
+    - peerGroups:
+        - name: gateways
+```
+
+## Spec fields
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `deletionPolicy` | `string` | no | `"Delete"` | `Delete` (default) deletes the network, its resources and routers.<br /><br />Values: `"Delete"`, `"Orphan"` |
+| `description` | `string` | no | `""` |  |
+| `displayName` | `string` | no |  | The network's name in NetBird. Default: `metadata.name`. |
+| [`instanceRef`](#spec.instanceRef) | `object` | no |  | The instance this object lives on. Without `kind`, the instance is found by name: a cluster-wide operator looks for a cluster-scoped instance first, then for a local instance in this object's namespace; an operator limited to one namespace only uses local instances of the object's namespace. |
+| [`resources`](#spec.resources) | `object[]` | no | `[]` | Constraints: `maxItems: 64` |
+| [`routers`](#spec.routers) | `object[]` | no | `[]` | Constraints: `maxItems: 16` |
+
+### `spec.instanceRef` [#spec.instanceRef]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `kind` | `string` | no |  | The kind of instance a reference designates.<br /><br />Values: `"Instance"`, `"LocalInstance"` |
+| `name` | `string` | yes |  | `metadata.name` of the instance. |
+| `namespace` | `string` | no |  | Namespace of a `LocalInstance`. Defaults to this object's own; required on a cluster-scoped object. Another namespace's local instance must share itself with this one (its `sharedWith`). |
+
+**Rules**
+
+- namespace only applies to kind LocalInstance — `!has(self.namespace) || !has(self.kind) || self.kind == 'LocalInstance'`
+
+### `spec.resources[]` [#spec.resources]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `address` | `string` | yes |  | An IP, a CIDR or a domain (`*.example.com` allowed). |
+| `description` | `string` | no | `""` |  |
+| `enabled` | `boolean` | no | `true` |  |
+| [`groups`](#spec.resources.groups) | `object[]` | no | `[]` | The groups the resource is part of (policies reach it through them). |
+| `name` | `string` | yes |  | Unique in the network: resources are matched by name.<br /><br />Constraints: `minLength: 1` |
+
+### `spec.resources[].groups[]` [#spec.resources.groups]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `external` | `string` | no |  | The name of a group in NetBird no `NetbirdGroup` declares.<br /><br />Constraints: `minLength: 1`, `maxLength: 253` |
+| `name` | `string` | no |  | `metadata.name` of a `NetbirdGroup` (cluster-scoped).<br /><br />Constraints: `minLength: 1`, `maxLength: 253` |
+
+**Rules**
+
+- a group reference names a NetbirdGroup (name) or a NetBird group (external), exactly one — `has(self.name) != has(self.external)`
+
+### `spec.routers[]` [#spec.routers]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `enabled` | `boolean` | no | `true` |  |
+| `masquerade` | `boolean` | no | `true` |  |
+| `metric` | `integer` | no | `9999` | Constraints: `minimum: 1`, `maximum: 9999` |
+| `name` | `string` | no |  | Matches the router across reconciles. Default: `router-<index>` (reordering unnamed routers rewrites them). |
+| `peer` | `string` | no |  | The routing peer, by its NetBird name (must be unique). |
+| [`peerGroups`](#spec.routers.peerGroups) | `object[]` | no |  | The groups whose peers route the network. |
+
+**Rules**
+
+- a router takes a peer or peerGroups, exactly one — `has(self.peer) != (has(self.peerGroups) && size(self.peerGroups) > 0)`
+
+### `spec.routers[].peerGroups[]` [#spec.routers.peerGroups]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `external` | `string` | no |  | The name of a group in NetBird no `NetbirdGroup` declares.<br /><br />Constraints: `minLength: 1`, `maxLength: 253` |
+| `name` | `string` | no |  | `metadata.name` of a `NetbirdGroup` (cluster-scoped).<br /><br />Constraints: `minLength: 1`, `maxLength: 253` |
+
+**Rules**
+
+- a group reference names a NetbirdGroup (name) or a NetBird group (external), exactly one — `has(self.name) != has(self.external)`
+
+## Build a manifest
+
+Answer the questions and fill in the fields: the YAML preview updates as you type, ready to copy or download and `kubectl apply`.
+
+<CrdForm kind="NetbirdNetwork" />

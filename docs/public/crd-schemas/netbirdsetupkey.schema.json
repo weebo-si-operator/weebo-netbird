@@ -1,0 +1,183 @@
+{
+  "apiVersion": "netbird.weebo.io/v1alpha1",
+  "kind": "NetbirdSetupKey",
+  "scope": "Namespaced",
+  "served": [
+    "v1alpha1"
+  ],
+  "description": "A NetBird setup key, its value published to `secretTargets` (NetBird\nshows it once, at creation). Only `autoGroups` and `revoked` are\nupdated in place; any other change issues a new key, rewrites the\ntargets and deletes the old key — with\n`netbird.weebo.io/allow-disruptive-update: \"true\"` only. A\n`netbird.weebo.io/rotate-secret` nonce, or a target that lost the\nvalue, issues a new key too.",
+  "properties": {
+    "allowExtraDnsLabels": {
+      "default": false,
+      "description": "Peers may register extra DNS labels.",
+      "type": "boolean"
+    },
+    "autoGroups": {
+      "default": [],
+      "description": "The groups peers registering with the key join.",
+      "items": {
+        "description": "A NetBird group: a `NetbirdGroup` of this operator (`name`), or a group\nNetBird already has and nobody declares (`external`, its NetBird name:\nthe groups JWT propagation creates). An external group is read only,\nresolved to its id on every reconcile.",
+        "properties": {
+          "external": {
+            "description": "The name of a group in NetBird no `NetbirdGroup` declares.",
+            "maxLength": 253,
+            "minLength": 1,
+            "nullable": true,
+            "type": "string"
+          },
+          "name": {
+            "description": "`metadata.name` of a `NetbirdGroup` (cluster-scoped).",
+            "maxLength": 253,
+            "minLength": 1,
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "x-kubernetes-validations": [
+          {
+            "message": "a group reference names a NetbirdGroup (name) or a NetBird group (external), exactly one",
+            "rule": "has(self.name) != has(self.external)"
+          }
+        ]
+      },
+      "type": "array"
+    },
+    "deletionPolicy": {
+      "default": "Delete",
+      "description": "`Delete` (default) deletes the key from NetBird (peers registered\nwith it stay) and its value from the targets.",
+      "enum": [
+        "Delete",
+        "Orphan"
+      ],
+      "type": "string"
+    },
+    "displayName": {
+      "description": "The key's name in NetBird. Default: `metadata.name`.",
+      "nullable": true,
+      "type": "string"
+    },
+    "ephemeral": {
+      "default": false,
+      "description": "Peers registered with the key are removed once offline.",
+      "type": "boolean"
+    },
+    "expiresIn": {
+      "default": 0,
+      "description": "Seconds until the key expires; `0` (default): never. A reusable key\nthat never expires and isn't ephemeral is a permanent entry into\nits groups (the webhook warns).",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "instanceRef": {
+      "description": "The instance the key lives on. Unset: the only `NetbirdInstance`,\nelse the only `NetbirdLocalInstance` of this namespace.",
+      "nullable": true,
+      "properties": {
+        "kind": {
+          "description": "The kind of instance a reference designates.",
+          "enum": [
+            "Instance",
+            "LocalInstance"
+          ],
+          "nullable": true,
+          "type": "string"
+        },
+        "name": {
+          "description": "`metadata.name` of the instance.",
+          "type": "string"
+        },
+        "namespace": {
+          "description": "Namespace of a `LocalInstance`. Defaults to this object's own;\nrequired on a cluster-scoped object. Another namespace's local\ninstance must share itself with this one (its `sharedWith`).",
+          "nullable": true,
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object",
+      "x-kubernetes-validations": [
+        {
+          "message": "namespace only applies to kind LocalInstance",
+          "rule": "!has(self.namespace) || !has(self.kind) || self.kind == 'LocalInstance'"
+        }
+      ]
+    },
+    "revoked": {
+      "default": false,
+      "description": "Revokes the key (peers already registered stay). Can't be undone in\nplace: back to `false` issues a new key.",
+      "type": "boolean"
+    },
+    "secretTargets": {
+      "default": [],
+      "description": "Where the key's value is written. Unset: a Kubernetes `Secret` (or\nthe instance's default backend) named after the CR.",
+      "items": {
+        "description": "A secret target, and the key the value is written under.",
+        "properties": {
+          "backend": {
+            "default": "kubernetes",
+            "description": "`kubernetes` (default) or `vault`. A Vault target reuses the Vault\nconnection (address, mount, auth) the instance configures, which it\nmust then do.",
+            "enum": [
+              "kubernetes",
+              "vault"
+            ],
+            "type": "string"
+          },
+          "key": {
+            "default": "NB_SETUP_KEY",
+            "description": "The key of the `Secret` / Vault secret holding the value.",
+            "type": "string"
+          },
+          "mount": {
+            "description": "Vault only: a KV v2 mount other than the instance's own, one the\ninstance lists in `additionalMounts`. Needs `path`, which only that\nmount's `pathGrants` can open: an additional mount has no\nper-namespace subtree. Unset (or the instance's mount): the\ninstance's mount.",
+            "nullable": true,
+            "type": "string"
+          },
+          "name": {
+            "description": "Kubernetes: the `Secret` name. Vault: names the default path\n`<pathPrefix>/<namespace>/<name>` when `path` is unset.",
+            "type": "string"
+          },
+          "namespace": {
+            "description": "Kubernetes `Secret` namespace (Vault: the namespace segment of the\ndefault path). Defaults to the CR's own namespace; required on\ncluster-scoped CRs. A namespaced CR may only name its own namespace.",
+            "nullable": true,
+            "type": "string"
+          },
+          "path": {
+            "description": "Vault only: explicit KV v2 path under the instance's mount. It must\nstay under `<pathPrefix>/<namespace>/` (this object's namespace, or\nthe target's on a cluster-scoped object), unless the instance's\n`pathGrants` open it to this object.",
+            "nullable": true,
+            "type": "string"
+          },
+          "vaultNamespace": {
+            "description": "Vault only, with `mount`: the Vault namespace of that additional\nmount, when the instance lists two additional mounts of the same name\nin different Vault namespaces. Unset: the only additional mount of\nthat name.",
+            "maxLength": 128,
+            "minLength": 1,
+            "nullable": true,
+            "pattern": "^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "type": {
+      "default": "Reusable",
+      "enum": [
+        "Reusable",
+        "OneOff"
+      ],
+      "type": "string"
+    },
+    "usageLimit": {
+      "default": 0,
+      "description": "How many peers may register with a reusable key; `0`: unlimited.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "type": "object"
+}

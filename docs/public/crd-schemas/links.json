@@ -1,0 +1,281 @@
+{
+  "version": 1,
+  "kinds": {
+    "Database": {
+      "references": [],
+      "produces": []
+    },
+    "DnsName": {
+      "references": [],
+      "produces": []
+    },
+    "HttpEndpoint": {
+      "references": [],
+      "produces": []
+    },
+    "NetbirdAccountSettings": {
+      "references": [
+        {
+          "path": "spec.instanceRef",
+          "to": [
+            {
+              "group": "netbird.weebo.io",
+              "kind": "NetbirdInstance"
+            },
+            {
+              "group": "netbird.weebo.io",
+              "kind": "NetbirdLocalInstance"
+            }
+          ]
+        }
+      ],
+      "produces": []
+    },
+    "NetbirdGroup": {
+      "references": [
+        {
+          "path": "spec.instanceRef",
+          "to": [
+            {
+              "group": "netbird.weebo.io",
+              "kind": "NetbirdInstance"
+            },
+            {
+              "group": "netbird.weebo.io",
+              "kind": "NetbirdLocalInstance"
+            }
+          ]
+        }
+      ],
+      "produces": []
+    },
+    "NetbirdIdentityProvider": {
+      "references": [
+        {
+          "path": "spec.clientIdSecretRef",
+          "to": [
+            {
+              "group": "",
+              "kind": "Secret"
+            }
+          ]
+        },
+        {
+          "path": "spec.clientSecretRef",
+          "to": [
+            {
+              "group": "",
+              "kind": "Secret"
+            }
+          ]
+        },
+        {
+          "path": "spec.instanceRef",
+          "to": [
+            {
+              "group": "netbird.weebo.io",
+              "kind": "NetbirdInstance"
+            },
+            {
+              "group": "netbird.weebo.io",
+              "kind": "NetbirdLocalInstance"
+            }
+          ]
+        }
+      ],
+      "produces": []
+    },
+    "NetbirdInstance": {
+      "references": [
+        {
+          "path": "spec.secretStore.vault.caSecretRef",
+          "to": [
+            {
+              "group": "",
+              "kind": "Secret"
+            }
+          ]
+        },
+        {
+          "path": "spec.tls.caSecretRef",
+          "to": [
+            {
+              "group": "",
+              "kind": "Secret"
+            }
+          ]
+        },
+        {
+          "path": "spec.tokenSecretRef",
+          "to": [
+            {
+              "group": "",
+              "kind": "Secret"
+            }
+          ]
+        }
+      ],
+      "produces": [
+        {
+          "kind": {
+            "group": "schematic.weebo.io",
+            "kind": "VaultServer"
+          },
+          "each": "spec.secretStore.vault.address",
+          "name": [
+            "."
+          ]
+        }
+      ]
+    },
+    "NetbirdLocalInstance": {
+      "references": [
+        {
+          "path": "spec.external.tokenSecretRef",
+          "to": [
+            {
+              "group": "",
+              "kind": "Secret"
+            }
+          ]
+        },
+        {
+          "path": "spec.tls.caSecretRef",
+          "to": [
+            {
+              "group": "",
+              "kind": "Secret"
+            }
+          ]
+        }
+      ],
+      "produces": []
+    },
+    "NetbirdNameserverGroup": {
+      "references": [
+        {
+          "path": "spec.instanceRef",
+          "to": [
+            {
+              "group": "netbird.weebo.io",
+              "kind": "NetbirdInstance"
+            },
+            {
+              "group": "netbird.weebo.io",
+              "kind": "NetbirdLocalInstance"
+            }
+          ]
+        }
+      ],
+      "produces": []
+    },
+    "NetbirdNamespacePolicy": {
+      "references": [],
+      "produces": []
+    },
+    "NetbirdNetwork": {
+      "references": [
+        {
+          "path": "spec.instanceRef",
+          "to": [
+            {
+              "group": "netbird.weebo.io",
+              "kind": "NetbirdInstance"
+            },
+            {
+              "group": "netbird.weebo.io",
+              "kind": "NetbirdLocalInstance"
+            }
+          ]
+        }
+      ],
+      "produces": []
+    },
+    "NetbirdPolicy": {
+      "references": [
+        {
+          "path": "spec.instanceRef",
+          "to": [
+            {
+              "group": "netbird.weebo.io",
+              "kind": "NetbirdInstance"
+            },
+            {
+              "group": "netbird.weebo.io",
+              "kind": "NetbirdLocalInstance"
+            }
+          ]
+        }
+      ],
+      "produces": []
+    },
+    "NetbirdRoute": {
+      "references": [
+        {
+          "path": "spec.instanceRef",
+          "to": [
+            {
+              "group": "netbird.weebo.io",
+              "kind": "NetbirdInstance"
+            },
+            {
+              "group": "netbird.weebo.io",
+              "kind": "NetbirdLocalInstance"
+            }
+          ]
+        }
+      ],
+      "produces": []
+    },
+    "NetbirdSetupKey": {
+      "references": [
+        {
+          "path": "spec.instanceRef",
+          "to": [
+            {
+              "group": "netbird.weebo.io",
+              "kind": "NetbirdInstance"
+            },
+            {
+              "group": "netbird.weebo.io",
+              "kind": "NetbirdLocalInstance"
+            }
+          ]
+        }
+      ],
+      "produces": [
+        {
+          "kind": {
+            "group": "",
+            "kind": "Secret"
+          },
+          "each": "spec.secretTargets[]",
+          "name": [
+            "name"
+          ],
+          "namespace": "namespace",
+          "unless": {
+            "path": "backend",
+            "equals": "vault"
+          }
+        }
+      ]
+    },
+    "OidcIssuer": {
+      "references": [],
+      "produces": []
+    },
+    "S3Bucket": {
+      "references": [],
+      "produces": []
+    },
+    "UpstreamRegistry": {
+      "references": [],
+      "produces": []
+    },
+    "VaultServer": {
+      "references": [],
+      "produces": []
+    }
+  }
+}

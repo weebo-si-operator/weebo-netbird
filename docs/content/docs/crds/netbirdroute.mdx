@@ -1,0 +1,108 @@
+---
+title: NetbirdRoute
+description: >-
+  A NetBird network route (/api/routes): a CIDR (exit nodes included, 0.0.0.0/0)
+  or a list of domains, served by a peer or the peers of some groups, to the
+  peers of groups.
+full: true
+---
+
+- **API version:** `netbird.weebo.io/v1alpha1`
+- **Scope:** Namespaced
+- **Short names:** none
+
+A NetBird network route (`/api/routes`): a CIDR (exit nodes included,
+`0.0.0.0/0`) or a list of domains, served by a peer or the peers of
+some groups, to the peers of `groups`.
+
+## Example
+
+```yaml
+apiVersion: netbird.weebo.io/v1alpha1
+kind: NetbirdRoute
+metadata:
+  name: my-route
+  namespace: team-a
+spec:
+  network: 0.0.0.0/0
+  peerGroups:
+    - name: exit-nodes
+  groups:
+    - name: devs
+```
+
+## Spec fields
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| [`accessControlGroups`](#spec.accessControlGroups) | `object[]` | no |  | Restricts the route to these groups' peers (route ACL). |
+| `deletionPolicy` | `string` | no | `"Delete"` | What happens to the NetBird object when its CR is deleted.<br /><br />Values: `"Delete"`, `"Orphan"` |
+| `description` | `string` | no | `""` |  |
+| `domains` | `string[]` | no |  | The routed domains. |
+| `enabled` | `boolean` | no | `true` |  |
+| [`groups`](#spec.groups) | `object[]` | yes |  | The groups whose peers get the route.<br /><br />Constraints: `minItems: 1` |
+| [`instanceRef`](#spec.instanceRef) | `object` | no |  | The instance this object lives on. Without `kind`, the instance is found by name: a cluster-wide operator looks for a cluster-scoped instance first, then for a local instance in this object's namespace; an operator limited to one namespace only uses local instances of the object's namespace. |
+| `keepRoute` | `boolean` | no | `false` | Domains: keep the resolved IPs routed after the domain changes. |
+| `masquerade` | `boolean` | no | `true` | The routing peers masquerade the traffic. |
+| `metric` | `integer` | no | `9999` | Lower wins between routes of the same network.<br /><br />Constraints: `minimum: 1`, `maximum: 9999` |
+| `network` | `string` | no |  | The routed CIDR, IPv4 or IPv6. |
+| `networkId` | `string` | no |  | NetBird's HA identifier: routes sharing it are one route served by several peers (not a `NetbirdNetwork`). Default: `metadata.name`.<br /><br />Constraints: `minLength: 1`, `maxLength: 40` |
+| `peer` | `string` | no |  | The routing peer, by its NetBird name (must be unique). |
+| [`peerGroups`](#spec.peerGroups) | `object[]` | no |  | The groups whose peers route. |
+| `skipAutoApply` | `boolean` | no | `false` | The route is not applied on its own on clients (exit nodes picked by hand). |
+
+**Rules**
+
+- a route takes a network or domains, exactly one — `has(self.network) != (has(self.domains) && size(self.domains) > 0)`
+- a route takes a peer or peerGroups, exactly one — `has(self.peer) != (has(self.peerGroups) && size(self.peerGroups) > 0)`
+
+### `spec.accessControlGroups[]` [#spec.accessControlGroups]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `external` | `string` | no |  | The name of a group in NetBird no `NetbirdGroup` declares.<br /><br />Constraints: `minLength: 1`, `maxLength: 253` |
+| `name` | `string` | no |  | `metadata.name` of a `NetbirdGroup` (cluster-scoped).<br /><br />Constraints: `minLength: 1`, `maxLength: 253` |
+
+**Rules**
+
+- a group reference names a NetbirdGroup (name) or a NetBird group (external), exactly one — `has(self.name) != has(self.external)`
+
+### `spec.groups[]` [#spec.groups]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `external` | `string` | no |  | The name of a group in NetBird no `NetbirdGroup` declares.<br /><br />Constraints: `minLength: 1`, `maxLength: 253` |
+| `name` | `string` | no |  | `metadata.name` of a `NetbirdGroup` (cluster-scoped).<br /><br />Constraints: `minLength: 1`, `maxLength: 253` |
+
+**Rules**
+
+- a group reference names a NetbirdGroup (name) or a NetBird group (external), exactly one — `has(self.name) != has(self.external)`
+
+### `spec.instanceRef` [#spec.instanceRef]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `kind` | `string` | no |  | The kind of instance a reference designates.<br /><br />Values: `"Instance"`, `"LocalInstance"` |
+| `name` | `string` | yes |  | `metadata.name` of the instance. |
+| `namespace` | `string` | no |  | Namespace of a `LocalInstance`. Defaults to this object's own; required on a cluster-scoped object. Another namespace's local instance must share itself with this one (its `sharedWith`). |
+
+**Rules**
+
+- namespace only applies to kind LocalInstance — `!has(self.namespace) || !has(self.kind) || self.kind == 'LocalInstance'`
+
+### `spec.peerGroups[]` [#spec.peerGroups]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `external` | `string` | no |  | The name of a group in NetBird no `NetbirdGroup` declares.<br /><br />Constraints: `minLength: 1`, `maxLength: 253` |
+| `name` | `string` | no |  | `metadata.name` of a `NetbirdGroup` (cluster-scoped).<br /><br />Constraints: `minLength: 1`, `maxLength: 253` |
+
+**Rules**
+
+- a group reference names a NetbirdGroup (name) or a NetBird group (external), exactly one — `has(self.name) != has(self.external)`
+
+## Build a manifest
+
+Answer the questions and fill in the fields: the YAML preview updates as you type, ready to copy or download and `kubectl apply`.
+
+<CrdForm kind="NetbirdRoute" />

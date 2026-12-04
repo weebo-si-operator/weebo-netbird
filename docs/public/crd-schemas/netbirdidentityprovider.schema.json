@@ -1,0 +1,124 @@
+{
+  "apiVersion": "netbird.weebo.io/v1alpha1",
+  "kind": "NetbirdIdentityProvider",
+  "scope": "Cluster",
+  "served": [
+    "v1alpha1"
+  ],
+  "description": "An identity provider of NetBird's embedded IdP (the users of the\ndashboard and of the clients log in through it). Its client secret is\nnever read back: a hash in the status tells when the Secret changed.",
+  "properties": {
+    "clientIdSecretRef": {
+      "description": "The OAuth2 client id, in a `Secret`.",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "namespace": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "name",
+        "namespace"
+      ],
+      "type": "object"
+    },
+    "clientSecretRef": {
+      "description": "The OAuth2 client secret, in a `Secret`. Read on every reconcile: a\nchanged value is sent again.",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "namespace": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "name",
+        "namespace"
+      ],
+      "type": "object"
+    },
+    "deletionPolicy": {
+      "default": "Delete",
+      "description": "What happens to the NetBird object when its CR is deleted.",
+      "enum": [
+        "Delete",
+        "Orphan"
+      ],
+      "type": "string"
+    },
+    "displayName": {
+      "description": "The name the login page shows. Default: `metadata.name`.",
+      "nullable": true,
+      "type": "string"
+    },
+    "instanceRef": {
+      "description": "The instance the provider lives on. Unset: the only\n`NetbirdInstance`.",
+      "nullable": true,
+      "properties": {
+        "kind": {
+          "description": "The kind of instance a reference designates.",
+          "enum": [
+            "Instance",
+            "LocalInstance"
+          ],
+          "nullable": true,
+          "type": "string"
+        },
+        "name": {
+          "description": "`metadata.name` of the instance.",
+          "type": "string"
+        },
+        "namespace": {
+          "description": "Namespace of a `LocalInstance`. Defaults to this object's own;\nrequired on a cluster-scoped object. Another namespace's local\ninstance must share itself with this one (its `sharedWith`).",
+          "nullable": true,
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object",
+      "x-kubernetes-validations": [
+        {
+          "message": "namespace only applies to kind LocalInstance",
+          "rule": "!has(self.namespace) || !has(self.kind) || self.kind == 'LocalInstance'"
+        }
+      ]
+    },
+    "issuer": {
+      "description": "The OIDC issuer, `https://` (NetBird fetches its discovery\ndocument at creation).",
+      "pattern": "^https://",
+      "type": "string"
+    },
+    "type": {
+      "enum": [
+        "oidc",
+        "zitadel",
+        "entra",
+        "google",
+        "okta",
+        "pocketid",
+        "microsoft",
+        "adfs"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "clientIdSecretRef",
+    "clientSecretRef",
+    "issuer",
+    "type"
+  ],
+  "type": "object"
+}

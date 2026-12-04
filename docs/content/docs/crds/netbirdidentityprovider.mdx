@@ -1,0 +1,81 @@
+---
+title: NetbirdIdentityProvider
+description: >-
+  An identity provider of NetBird's embedded IdP (the users of the dashboard and
+  of the clients log in through it).
+full: true
+---
+
+- **API version:** `netbird.weebo.io/v1alpha1`
+- **Scope:** Cluster
+- **Short names:** none
+
+An identity provider of NetBird's embedded IdP (the users of the
+dashboard and of the clients log in through it). Its client secret is
+never read back: a hash in the status tells when the Secret changed.
+
+## Example
+
+```yaml
+apiVersion: netbird.weebo.io/v1alpha1
+kind: NetbirdIdentityProvider
+metadata:
+  name: my-identityprovider
+spec:
+  type: oidc
+  issuer: https://sso.example.com
+  clientIdSecretRef:
+    name: netbird-idp
+    namespace: netbird
+    key: clientId
+  clientSecretRef:
+    name: netbird-idp
+    namespace: netbird
+    key: clientSecret
+```
+
+## Spec fields
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| [`clientIdSecretRef`](#spec.clientIdSecretRef) | `object` | yes |  | The OAuth2 client id, in a `Secret`. |
+| [`clientSecretRef`](#spec.clientSecretRef) | `object` | yes |  | The OAuth2 client secret, in a `Secret`. Read on every reconcile: a changed value is sent again. |
+| `deletionPolicy` | `string` | no | `"Delete"` | What happens to the NetBird object when its CR is deleted.<br /><br />Values: `"Delete"`, `"Orphan"` |
+| `displayName` | `string` | no |  | The name the login page shows. Default: `metadata.name`. |
+| [`instanceRef`](#spec.instanceRef) | `object` | no |  | The instance the provider lives on. Unset: the only `NetbirdInstance`. |
+| `issuer` | `string` | yes |  | The OIDC issuer, `https://` (NetBird fetches its discovery document at creation).<br /><br />Constraints: `pattern: ^https://` |
+| `type` | `string` | yes |  | Values: `"oidc"`, `"zitadel"`, `"entra"`, `"google"`, `"okta"`, `"pocketid"`, `"microsoft"`, `"adfs"` |
+
+### `spec.clientIdSecretRef` [#spec.clientIdSecretRef]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `key` | `string` | yes |  |  |
+| `name` | `string` | yes |  |  |
+| `namespace` | `string` | yes |  |  |
+
+### `spec.clientSecretRef` [#spec.clientSecretRef]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `key` | `string` | yes |  |  |
+| `name` | `string` | yes |  |  |
+| `namespace` | `string` | yes |  |  |
+
+### `spec.instanceRef` [#spec.instanceRef]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `kind` | `string` | no |  | The kind of instance a reference designates.<br /><br />Values: `"Instance"`, `"LocalInstance"` |
+| `name` | `string` | yes |  | `metadata.name` of the instance. |
+| `namespace` | `string` | no |  | Namespace of a `LocalInstance`. Defaults to this object's own; required on a cluster-scoped object. Another namespace's local instance must share itself with this one (its `sharedWith`). |
+
+**Rules**
+
+- namespace only applies to kind LocalInstance — `!has(self.namespace) || !has(self.kind) || self.kind == 'LocalInstance'`
+
+## Build a manifest
+
+Answer the questions and fill in the fields: the YAML preview updates as you type, ready to copy or download and `kubectl apply`.
+
+<CrdForm kind="NetbirdIdentityProvider" />

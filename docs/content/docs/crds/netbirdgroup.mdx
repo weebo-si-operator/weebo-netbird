@@ -1,0 +1,53 @@
+---
+title: NetbirdGroup
+description: >-
+  A NetBird group, the unit every route, policy, setup key and network resource
+  points at.
+full: true
+---
+
+- **API version:** `netbird.weebo.io/v1alpha1`
+- **Scope:** Cluster
+- **Short names:** none
+
+A NetBird group, the unit every route, policy, setup key and network
+resource points at. Cluster-scoped: referenced from every namespace
+(D3). Only its name is owned: its peers come from setup keys and JWT
+propagation, its resources from networks, and are left as they are.
+
+## Example
+
+```yaml
+apiVersion: netbird.weebo.io/v1alpha1
+kind: NetbirdGroup
+metadata:
+  name: my-group
+spec:
+  displayName: devs
+```
+
+## Spec fields
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `deletionPolicy` | `string` | no | `"Delete"` | `Delete` (default) removes the group from NetBird with the CR.<br /><br />Values: `"Delete"`, `"Orphan"` |
+| `displayName` | `string` | no |  | The group's name in NetBird. Default: `metadata.name`. NetBird refuses a second group of the same name at creation; a rename onto a taken name is refused by the operator.<br /><br />Constraints: `minLength: 1` |
+| [`instanceRef`](#spec.instanceRef) | `object` | no |  | The `NetbirdInstance` or `NetbirdLocalInstance` the group lives on. Unset: the only `NetbirdInstance`. |
+
+### `spec.instanceRef` [#spec.instanceRef]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `kind` | `string` | no |  | The kind of instance a reference designates.<br /><br />Values: `"Instance"`, `"LocalInstance"` |
+| `name` | `string` | yes |  | `metadata.name` of the instance. |
+| `namespace` | `string` | no |  | Namespace of a `LocalInstance`. Defaults to this object's own; required on a cluster-scoped object. Another namespace's local instance must share itself with this one (its `sharedWith`). |
+
+**Rules**
+
+- namespace only applies to kind LocalInstance — `!has(self.namespace) || !has(self.kind) || self.kind == 'LocalInstance'`
+
+## Build a manifest
+
+Answer the questions and fill in the fields: the YAML preview updates as you type, ready to copy or download and `kubectl apply`.
+
+<CrdForm kind="NetbirdGroup" />

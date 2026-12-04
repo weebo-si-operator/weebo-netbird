@@ -1,0 +1,64 @@
+{
+  "apiVersion": "netbird.weebo.io/v1alpha1",
+  "kind": "NetbirdNamespacePolicy",
+  "scope": "Cluster",
+  "served": [
+    "v1alpha1"
+  ],
+  "description": "Namespace allow-list of the namespaced kinds, enforced by the admission\nwebhook (CREATE/UPDATE) and re-checked by every reconciler before any\nNetBird call. It governs the CRs bound to a `NetbirdInstance` (shared by\nevery namespace); a CR bound to a `NetbirdLocalInstance` is bounded by\nits namespace's own token instead.\n\nWhile no `NetbirdNamespacePolicy` exists, everything is allowed. As soon\nas one exists, a namespaced CR is only accepted if some `Allow` rule\nmatches its namespace and kind and covers every group it puts peers or\nresources into — and no `Deny` rule matches. Rules of every policy are\npooled; a `Deny` always wins.",
+  "properties": {
+    "rules": {
+      "items": {
+        "properties": {
+          "allowedGroups": {
+            "description": "The groups the objects may put peers or resources into: a setup\nkey's `autoGroups`, a route's `peerGroups`, `groups` and\n`accessControlGroups`, a nameserver group's `groups`, a network\nresource's `groups` and a router's `peerGroups`, a policy rule's\n`destinations` and `authorizedGroups` (its `sources` are free).\nNames of `NetbirdGroup`s for `{name}` references, NetBird names for\n`{external}` ones; exact, `*`, or a prefix glob like `exit-node-*`.\nUnset: any. On a `Deny` rule: deny requests entering one of these.",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "allowedKinds": {
+            "items": {
+              "description": "The namespaced kinds a rule may allow.",
+              "enum": [
+                "NetbirdSetupKey",
+                "NetbirdPolicy",
+                "NetbirdRoute",
+                "NetbirdNameserverGroup",
+                "NetbirdNetwork"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "effect": {
+            "default": "Allow",
+            "enum": [
+              "Allow",
+              "Deny"
+            ],
+            "type": "string"
+          },
+          "namespaces": {
+            "description": "Namespace names, `*` for all, or a prefix glob like `team-*`.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "allowedKinds",
+          "namespaces"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "rules"
+  ],
+  "type": "object"
+}

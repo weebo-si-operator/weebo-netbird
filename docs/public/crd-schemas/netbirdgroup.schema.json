@@ -1,0 +1,61 @@
+{
+  "apiVersion": "netbird.weebo.io/v1alpha1",
+  "kind": "NetbirdGroup",
+  "scope": "Cluster",
+  "served": [
+    "v1alpha1"
+  ],
+  "description": "A NetBird group, the unit every route, policy, setup key and network\nresource points at. Cluster-scoped: referenced from every namespace\n(D3). Only its name is owned: its peers come from setup keys and JWT\npropagation, its resources from networks, and are left as they are.",
+  "properties": {
+    "deletionPolicy": {
+      "default": "Delete",
+      "description": "`Delete` (default) removes the group from NetBird with the CR.",
+      "enum": [
+        "Delete",
+        "Orphan"
+      ],
+      "type": "string"
+    },
+    "displayName": {
+      "description": "The group's name in NetBird. Default: `metadata.name`. NetBird\nrefuses a second group of the same name at creation; a rename onto\na taken name is refused by the operator.",
+      "minLength": 1,
+      "nullable": true,
+      "type": "string"
+    },
+    "instanceRef": {
+      "description": "The `NetbirdInstance` or `NetbirdLocalInstance` the group lives on.\nUnset: the only `NetbirdInstance`.",
+      "nullable": true,
+      "properties": {
+        "kind": {
+          "description": "The kind of instance a reference designates.",
+          "enum": [
+            "Instance",
+            "LocalInstance"
+          ],
+          "nullable": true,
+          "type": "string"
+        },
+        "name": {
+          "description": "`metadata.name` of the instance.",
+          "type": "string"
+        },
+        "namespace": {
+          "description": "Namespace of a `LocalInstance`. Defaults to this object's own;\nrequired on a cluster-scoped object. Another namespace's local\ninstance must share itself with this one (its `sharedWith`).",
+          "nullable": true,
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object",
+      "x-kubernetes-validations": [
+        {
+          "message": "namespace only applies to kind LocalInstance",
+          "rule": "!has(self.namespace) || !has(self.kind) || self.kind == 'LocalInstance'"
+        }
+      ]
+    }
+  },
+  "type": "object"
+}

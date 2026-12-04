@@ -1,0 +1,187 @@
+{
+  "apiVersion": "netbird.weebo.io/v1alpha1",
+  "kind": "NetbirdAccountSettings",
+  "scope": "Cluster",
+  "served": [
+    "v1alpha1"
+  ],
+  "description": "The settings of the instance's NetBird account (one account per\nself-hosted server). One per instance: a second one shows\n`AccountSettingsConflict` and changes nothing. A field left unset is no\nopinion: never written. Deleting the CR leaves the settings as they\nare.",
+  "properties": {
+    "autoUpdateVersion": {
+      "description": "The version clients update to: `disabled`, `latest` or a version.",
+      "nullable": true,
+      "type": "string"
+    },
+    "dns": {
+      "description": "The account's DNS settings.",
+      "nullable": true,
+      "properties": {
+        "disabledManagementGroups": {
+          "description": "Groups whose peers don't get their DNS managed by NetBird. Set: the\nwhole list is owned.",
+          "items": {
+            "description": "A NetBird group: a `NetbirdGroup` of this operator (`name`), or a group\nNetBird already has and nobody declares (`external`, its NetBird name:\nthe groups JWT propagation creates). An external group is read only,\nresolved to its id on every reconcile.",
+            "properties": {
+              "external": {
+                "description": "The name of a group in NetBird no `NetbirdGroup` declares.",
+                "maxLength": 253,
+                "minLength": 1,
+                "nullable": true,
+                "type": "string"
+              },
+              "name": {
+                "description": "`metadata.name` of a `NetbirdGroup` (cluster-scoped).",
+                "maxLength": 253,
+                "minLength": 1,
+                "nullable": true,
+                "type": "string"
+              }
+            },
+            "type": "object",
+            "x-kubernetes-validations": [
+              {
+                "message": "a group reference names a NetbirdGroup (name) or a NetBird group (external), exactly one",
+                "rule": "has(self.name) != has(self.external)"
+              }
+            ]
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "disabledManagementGroups"
+      ],
+      "type": "object"
+    },
+    "dnsDomain": {
+      "description": "The DNS domain of the peers, e.g. `netbird.internal`.",
+      "nullable": true,
+      "type": "string"
+    },
+    "groupsPropagation": {
+      "description": "A user's groups are propagated to the peers they add.",
+      "nullable": true,
+      "type": "boolean"
+    },
+    "instanceRef": {
+      "description": "The instance whose account this is. Unset: the only\n`NetbirdInstance`.",
+      "nullable": true,
+      "properties": {
+        "kind": {
+          "description": "The kind of instance a reference designates.",
+          "enum": [
+            "Instance",
+            "LocalInstance"
+          ],
+          "nullable": true,
+          "type": "string"
+        },
+        "name": {
+          "description": "`metadata.name` of the instance.",
+          "type": "string"
+        },
+        "namespace": {
+          "description": "Namespace of a `LocalInstance`. Defaults to this object's own;\nrequired on a cluster-scoped object. Another namespace's local\ninstance must share itself with this one (its `sharedWith`).",
+          "nullable": true,
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object",
+      "x-kubernetes-validations": [
+        {
+          "message": "namespace only applies to kind LocalInstance",
+          "rule": "!has(self.namespace) || !has(self.kind) || self.kind == 'LocalInstance'"
+        }
+      ]
+    },
+    "jwtGroups": {
+      "description": "Groups taken from a claim of the users' JWT.",
+      "nullable": true,
+      "properties": {
+        "allowGroups": {
+          "description": "Only users in one of these groups may log in. Unset: no opinion.",
+          "items": {
+            "type": "string"
+          },
+          "nullable": true,
+          "type": "array"
+        },
+        "claimName": {
+          "description": "The JWT claim holding the groups, e.g. `groups`.",
+          "nullable": true,
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "type": "object"
+    },
+    "lazyConnection": {
+      "description": "Peers connect lazily, on first traffic.",
+      "nullable": true,
+      "type": "boolean"
+    },
+    "networkRange": {
+      "description": "The IPv4 range peers get their address from, e.g. `100.64.0.0/16`.",
+      "nullable": true,
+      "type": "string"
+    },
+    "peerInactivityExpiration": {
+      "description": "Peers inactive for `duration` must log in again.",
+      "nullable": true,
+      "properties": {
+        "duration": {
+          "description": "Seconds (a login expiration of one hour at least).",
+          "format": "uint64",
+          "minimum": 1,
+          "nullable": true,
+          "type": "integer"
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "type": "object"
+    },
+    "peerLoginExpiration": {
+      "description": "Peers added by an SSO login must log in again after `duration`.",
+      "nullable": true,
+      "properties": {
+        "duration": {
+          "description": "Seconds (a login expiration of one hour at least).",
+          "format": "uint64",
+          "minimum": 1,
+          "nullable": true,
+          "type": "integer"
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "type": "object"
+    },
+    "regularUsersViewBlocked": {
+      "description": "Regular users see only their own peers.",
+      "nullable": true,
+      "type": "boolean"
+    },
+    "routingPeerDnsResolution": {
+      "description": "Routing peers resolve DNS for the routed domains.",
+      "nullable": true,
+      "type": "boolean"
+    }
+  },
+  "type": "object"
+}

@@ -1,0 +1,17 @@
+{
+  "title": "CRD reference",
+  "pages": [
+    "index",
+    "netbirdinstance",
+    "netbirdlocalinstance",
+    "netbirdnamespacepolicy",
+    "netbirdaccountsettings",
+    "netbirdidentityprovider",
+    "netbirdgroup",
+    "netbirdsetupkey",
+    "netbirdpolicy",
+    "netbirdnetwork",
+    "netbirdroute",
+    "netbirdnameservergroup"
+  ]
+}

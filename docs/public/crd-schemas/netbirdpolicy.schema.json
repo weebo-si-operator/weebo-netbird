@@ -1,0 +1,305 @@
+{
+  "apiVersion": "netbird.weebo.io/v1alpha1",
+  "kind": "NetbirdPolicy",
+  "scope": "Namespaced",
+  "served": [
+    "v1alpha1"
+  ],
+  "description": "A NetBird access-control policy, its rules embedded (NetBird has no\nendpoint per rule, D8): the whole list is owned, compared by rule name.",
+  "properties": {
+    "deletionPolicy": {
+      "default": "Delete",
+      "description": "What happens to the NetBird object when its CR is deleted.",
+      "enum": [
+        "Delete",
+        "Orphan"
+      ],
+      "type": "string"
+    },
+    "description": {
+      "default": "",
+      "type": "string"
+    },
+    "displayName": {
+      "description": "The policy's name in NetBird. Default: `metadata.name`.",
+      "nullable": true,
+      "type": "string"
+    },
+    "enabled": {
+      "default": true,
+      "type": "boolean"
+    },
+    "instanceRef": {
+      "description": "The instance this object lives on. Without `kind`, the instance is\nfound by name: a cluster-wide operator looks for a cluster-scoped\ninstance first, then for a local instance in this object's namespace;\nan operator limited to one namespace only uses local instances of the\nobject's namespace.",
+      "nullable": true,
+      "properties": {
+        "kind": {
+          "description": "The kind of instance a reference designates.",
+          "enum": [
+            "Instance",
+            "LocalInstance"
+          ],
+          "nullable": true,
+          "type": "string"
+        },
+        "name": {
+          "description": "`metadata.name` of the instance.",
+          "type": "string"
+        },
+        "namespace": {
+          "description": "Namespace of a `LocalInstance`. Defaults to this object's own;\nrequired on a cluster-scoped object. Another namespace's local\ninstance must share itself with this one (its `sharedWith`).",
+          "nullable": true,
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object",
+      "x-kubernetes-validations": [
+        {
+          "message": "namespace only applies to kind LocalInstance",
+          "rule": "!has(self.namespace) || !has(self.kind) || self.kind == 'LocalInstance'"
+        }
+      ]
+    },
+    "rules": {
+      "items": {
+        "properties": {
+          "action": {
+            "default": "Accept",
+            "enum": [
+              "Accept",
+              "Drop"
+            ],
+            "type": "string"
+          },
+          "authorizedGroups": {
+            "description": "`NetbirdSsh`: the groups whose users may log in, and as which local\nusers.",
+            "items": {
+              "properties": {
+                "group": {
+                  "description": "A NetBird group: a `NetbirdGroup` of this operator (`name`), or a group\nNetBird already has and nobody declares (`external`, its NetBird name:\nthe groups JWT propagation creates). An external group is read only,\nresolved to its id on every reconcile.",
+                  "properties": {
+                    "external": {
+                      "description": "The name of a group in NetBird no `NetbirdGroup` declares.",
+                      "maxLength": 253,
+                      "minLength": 1,
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "name": {
+                      "description": "`metadata.name` of a `NetbirdGroup` (cluster-scoped).",
+                      "maxLength": 253,
+                      "minLength": 1,
+                      "nullable": true,
+                      "type": "string"
+                    }
+                  },
+                  "type": "object",
+                  "x-kubernetes-validations": [
+                    {
+                      "message": "a group reference names a NetbirdGroup (name) or a NetBird group (external), exactly one",
+                      "rule": "has(self.name) != has(self.external)"
+                    }
+                  ]
+                },
+                "localUsers": {
+                  "default": [],
+                  "description": "Local users of the destination peers. Empty: any.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "group"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "bidirectional": {
+            "default": false,
+            "description": "Traffic allowed both ways.",
+            "type": "boolean"
+          },
+          "description": {
+            "default": "",
+            "type": "string"
+          },
+          "destinationResource": {
+            "description": "A resource of a `NetbirdNetwork` of this namespace as the\ndestination.",
+            "nullable": true,
+            "properties": {
+              "network": {
+                "description": "`metadata.name` of a `NetbirdNetwork` of this namespace.",
+                "type": "string"
+              },
+              "resource": {
+                "description": "The `name` of one of its `resources`.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "network",
+              "resource"
+            ],
+            "type": "object"
+          },
+          "destinations": {
+            "description": "The groups the traffic goes to.",
+            "items": {
+              "description": "A NetBird group: a `NetbirdGroup` of this operator (`name`), or a group\nNetBird already has and nobody declares (`external`, its NetBird name:\nthe groups JWT propagation creates). An external group is read only,\nresolved to its id on every reconcile.",
+              "properties": {
+                "external": {
+                  "description": "The name of a group in NetBird no `NetbirdGroup` declares.",
+                  "maxLength": 253,
+                  "minLength": 1,
+                  "nullable": true,
+                  "type": "string"
+                },
+                "name": {
+                  "description": "`metadata.name` of a `NetbirdGroup` (cluster-scoped).",
+                  "maxLength": 253,
+                  "minLength": 1,
+                  "nullable": true,
+                  "type": "string"
+                }
+              },
+              "type": "object",
+              "x-kubernetes-validations": [
+                {
+                  "message": "a group reference names a NetbirdGroup (name) or a NetBird group (external), exactly one",
+                  "rule": "has(self.name) != has(self.external)"
+                }
+              ]
+            },
+            "type": "array"
+          },
+          "enabled": {
+            "default": true,
+            "type": "boolean"
+          },
+          "name": {
+            "description": "Unique in the policy: rules are matched by name.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "portRanges": {
+            "items": {
+              "properties": {
+                "end": {
+                  "format": "uint16",
+                  "maximum": 65535,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "start": {
+                  "format": "uint16",
+                  "maximum": 65535,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "end",
+                "start"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "ports": {
+            "description": "Single ports, `\"1\"` to `\"65535\"`; `Tcp` and `Udp` only.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "protocol": {
+            "default": "All",
+            "enum": [
+              "All",
+              "Tcp",
+              "Udp",
+              "Icmp",
+              "NetbirdSsh"
+            ],
+            "type": "string"
+          },
+          "sourceResource": {
+            "description": "A resource of a `NetbirdNetwork` of this namespace as the source.",
+            "nullable": true,
+            "properties": {
+              "network": {
+                "description": "`metadata.name` of a `NetbirdNetwork` of this namespace.",
+                "type": "string"
+              },
+              "resource": {
+                "description": "The `name` of one of its `resources`.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "network",
+              "resource"
+            ],
+            "type": "object"
+          },
+          "sources": {
+            "description": "The groups the traffic comes from.",
+            "items": {
+              "description": "A NetBird group: a `NetbirdGroup` of this operator (`name`), or a group\nNetBird already has and nobody declares (`external`, its NetBird name:\nthe groups JWT propagation creates). An external group is read only,\nresolved to its id on every reconcile.",
+              "properties": {
+                "external": {
+                  "description": "The name of a group in NetBird no `NetbirdGroup` declares.",
+                  "maxLength": 253,
+                  "minLength": 1,
+                  "nullable": true,
+                  "type": "string"
+                },
+                "name": {
+                  "description": "`metadata.name` of a `NetbirdGroup` (cluster-scoped).",
+                  "maxLength": 253,
+                  "minLength": 1,
+                  "nullable": true,
+                  "type": "string"
+                }
+              },
+              "type": "object",
+              "x-kubernetes-validations": [
+                {
+                  "message": "a group reference names a NetbirdGroup (name) or a NetBird group (external), exactly one",
+                  "rule": "has(self.name) != has(self.external)"
+                }
+              ]
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object",
+        "x-kubernetes-validations": [
+          {
+            "message": "a rule takes sources or a sourceResource, exactly one",
+            "rule": "(has(self.sources) && size(self.sources) > 0) != has(self.sourceResource)"
+          },
+          {
+            "message": "a rule takes destinations or a destinationResource, exactly one",
+            "rule": "(has(self.destinations) && size(self.destinations) > 0) != has(self.destinationResource)"
+          }
+        ]
+      },
+      "minItems": 1,
+      "type": "array"
+    }
+  },
+  "required": [
+    "rules"
+  ],
+  "type": "object"
+}

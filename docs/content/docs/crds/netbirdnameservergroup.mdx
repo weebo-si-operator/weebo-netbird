@@ -1,0 +1,86 @@
+---
+title: NetbirdNameserverGroup
+description: >-
+  A NetBird nameserver group: the DNS servers the peers of groups use, for every
+  domain (primary) or for domains.
+full: true
+---
+
+- **API version:** `netbird.weebo.io/v1alpha1`
+- **Scope:** Namespaced
+- **Short names:** none
+
+A NetBird nameserver group: the DNS servers the peers of `groups` use,
+for every domain (`primary`) or for `domains`.
+
+## Example
+
+```yaml
+apiVersion: netbird.weebo.io/v1alpha1
+kind: NetbirdNameserverGroup
+metadata:
+  name: my-nameservergroup
+  namespace: team-a
+spec:
+  nameservers:
+    - ip: 10.0.0.53
+  primary: true
+  groups:
+    - name: devs
+```
+
+## Spec fields
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `deletionPolicy` | `string` | no | `"Delete"` | What happens to the NetBird object when its CR is deleted.<br /><br />Values: `"Delete"`, `"Orphan"` |
+| `description` | `string` | no | `""` |  |
+| `displayName` | `string` | no |  | The name in NetBird (unique, case-insensitive). Default: `metadata.name`. |
+| `domains` | `string[]` | no |  | Serves these domains only. |
+| `enabled` | `boolean` | no | `true` |  |
+| [`groups`](#spec.groups) | `object[]` | yes |  | The groups whose peers use these nameservers.<br /><br />Constraints: `minItems: 1` |
+| [`instanceRef`](#spec.instanceRef) | `object` | no |  | The instance this object lives on. Without `kind`, the instance is found by name: a cluster-wide operator looks for a cluster-scoped instance first, then for a local instance in this object's namespace; an operator limited to one namespace only uses local instances of the object's namespace. |
+| [`nameservers`](#spec.nameservers) | `object[]` | yes |  | Asked in order.<br /><br />Constraints: `minItems: 1`, `maxItems: 3` |
+| `primary` | `boolean` | no | `false` | Serves every domain. |
+| `searchDomainsEnabled` | `boolean` | no | `false` | The domains are also search domains. |
+
+**Rules**
+
+- a nameserver group is primary or lists domains, exactly one — `self.primary != (has(self.domains) && size(self.domains) > 0)`
+
+### `spec.groups[]` [#spec.groups]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `external` | `string` | no |  | The name of a group in NetBird no `NetbirdGroup` declares.<br /><br />Constraints: `minLength: 1`, `maxLength: 253` |
+| `name` | `string` | no |  | `metadata.name` of a `NetbirdGroup` (cluster-scoped).<br /><br />Constraints: `minLength: 1`, `maxLength: 253` |
+
+**Rules**
+
+- a group reference names a NetbirdGroup (name) or a NetBird group (external), exactly one — `has(self.name) != has(self.external)`
+
+### `spec.instanceRef` [#spec.instanceRef]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `kind` | `string` | no |  | The kind of instance a reference designates.<br /><br />Values: `"Instance"`, `"LocalInstance"` |
+| `name` | `string` | yes |  | `metadata.name` of the instance. |
+| `namespace` | `string` | no |  | Namespace of a `LocalInstance`. Defaults to this object's own; required on a cluster-scoped object. Another namespace's local instance must share itself with this one (its `sharedWith`). |
+
+**Rules**
+
+- namespace only applies to kind LocalInstance — `!has(self.namespace) || !has(self.kind) || self.kind == 'LocalInstance'`
+
+### `spec.nameservers[]` [#spec.nameservers]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `ip` | `string` | yes |  | An IPv4 or IPv6 address. |
+| `nsType` | `string` | no | `"Udp"` | `Udp`, the only type NetBird knows.<br /><br />Values: `"Udp"` |
+| `port` | `integer` | no | `53` | Constraints: `minimum: 1`, `maximum: 65535` |
+
+## Build a manifest
+
+Answer the questions and fill in the fields: the YAML preview updates as you type, ready to copy or download and `kubectl apply`.
+
+<CrdForm kind="NetbirdNameserverGroup" />

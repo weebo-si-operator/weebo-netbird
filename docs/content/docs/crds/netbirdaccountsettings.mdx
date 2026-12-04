@@ -1,0 +1,103 @@
+---
+title: NetbirdAccountSettings
+description: >-
+  The settings of the instance's NetBird account (one account per self-hosted
+  server).
+full: true
+---
+
+- **API version:** `netbird.weebo.io/v1alpha1`
+- **Scope:** Cluster
+- **Short names:** none
+
+The settings of the instance's NetBird account (one account per
+self-hosted server). One per instance: a second one shows
+`AccountSettingsConflict` and changes nothing. A field left unset is no
+opinion: never written. Deleting the CR leaves the settings as they
+are.
+
+## Example
+
+```yaml
+apiVersion: netbird.weebo.io/v1alpha1
+kind: NetbirdAccountSettings
+metadata:
+  name: my-accountsettings
+spec:
+  dnsDomain: netbird.example
+  lazyConnection: true
+```
+
+## Spec fields
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `autoUpdateVersion` | `string` | no |  | The version clients update to: `disabled`, `latest` or a version. |
+| [`dns`](#spec.dns) | `object` | no |  | The account's DNS settings. |
+| `dnsDomain` | `string` | no |  | The DNS domain of the peers, e.g. `netbird.internal`. |
+| `groupsPropagation` | `boolean` | no |  | A user's groups are propagated to the peers they add. |
+| [`instanceRef`](#spec.instanceRef) | `object` | no |  | The instance whose account this is. Unset: the only `NetbirdInstance`. |
+| [`jwtGroups`](#spec.jwtGroups) | `object` | no |  | Groups taken from a claim of the users' JWT. |
+| `lazyConnection` | `boolean` | no |  | Peers connect lazily, on first traffic. |
+| `networkRange` | `string` | no |  | The IPv4 range peers get their address from, e.g. `100.64.0.0/16`. |
+| [`peerInactivityExpiration`](#spec.peerInactivityExpiration) | `object` | no |  | Peers inactive for `duration` must log in again. |
+| [`peerLoginExpiration`](#spec.peerLoginExpiration) | `object` | no |  | Peers added by an SSO login must log in again after `duration`. |
+| `regularUsersViewBlocked` | `boolean` | no |  | Regular users see only their own peers. |
+| `routingPeerDnsResolution` | `boolean` | no |  | Routing peers resolve DNS for the routed domains. |
+
+### `spec.dns` [#spec.dns]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| [`disabledManagementGroups`](#spec.dns.disabledManagementGroups) | `object[]` | yes |  | Groups whose peers don't get their DNS managed by NetBird. Set: the whole list is owned. |
+
+### `spec.dns.disabledManagementGroups[]` [#spec.dns.disabledManagementGroups]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `external` | `string` | no |  | The name of a group in NetBird no `NetbirdGroup` declares.<br /><br />Constraints: `minLength: 1`, `maxLength: 253` |
+| `name` | `string` | no |  | `metadata.name` of a `NetbirdGroup` (cluster-scoped).<br /><br />Constraints: `minLength: 1`, `maxLength: 253` |
+
+**Rules**
+
+- a group reference names a NetbirdGroup (name) or a NetBird group (external), exactly one — `has(self.name) != has(self.external)`
+
+### `spec.instanceRef` [#spec.instanceRef]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `kind` | `string` | no |  | The kind of instance a reference designates.<br /><br />Values: `"Instance"`, `"LocalInstance"` |
+| `name` | `string` | yes |  | `metadata.name` of the instance. |
+| `namespace` | `string` | no |  | Namespace of a `LocalInstance`. Defaults to this object's own; required on a cluster-scoped object. Another namespace's local instance must share itself with this one (its `sharedWith`). |
+
+**Rules**
+
+- namespace only applies to kind LocalInstance — `!has(self.namespace) || !has(self.kind) || self.kind == 'LocalInstance'`
+
+### `spec.jwtGroups` [#spec.jwtGroups]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `allowGroups` | `string[]` | no |  | Only users in one of these groups may log in. Unset: no opinion. |
+| `claimName` | `string` | no |  | The JWT claim holding the groups, e.g. `groups`. |
+| `enabled` | `boolean` | yes |  |  |
+
+### `spec.peerInactivityExpiration` [#spec.peerInactivityExpiration]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `duration` | `integer` | no |  | Seconds (a login expiration of one hour at least).<br /><br />Constraints: `minimum: 1` |
+| `enabled` | `boolean` | yes |  |  |
+
+### `spec.peerLoginExpiration` [#spec.peerLoginExpiration]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `duration` | `integer` | no |  | Seconds (a login expiration of one hour at least).<br /><br />Constraints: `minimum: 1` |
+| `enabled` | `boolean` | yes |  |  |
+
+## Build a manifest
+
+Answer the questions and fill in the fields: the YAML preview updates as you type, ready to copy or download and `kubectl apply`.
+
+<CrdForm kind="NetbirdAccountSettings" />

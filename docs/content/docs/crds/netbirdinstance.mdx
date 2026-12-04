@@ -1,0 +1,122 @@
+---
+title: NetbirdInstance
+description: Connection to one NetBird server driven through its REST API (external mode).
+full: true
+---
+
+- **API version:** `netbird.weebo.io/v1alpha1`
+- **Scope:** Cluster
+- **Short names:** none
+- **Guide:** [Concepts](/docs/concepts#instances)
+
+Connection to one NetBird server driven through its REST API (external
+mode). Cluster-scoped: an org-wide piece of infrastructure, not owned
+by a namespace. `Ready` tells whether the server answers with the token
+below, in a version this operator supports.
+
+## Example
+
+```yaml
+apiVersion: netbird.weebo.io/v1alpha1
+kind: NetbirdInstance
+metadata:
+  name: my-instance
+spec:
+  url: https://netbird.example.com
+  tokenSecretRef:
+    name: netbird-operator-token
+    namespace: netbird
+    key: token
+```
+
+## Spec fields
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| [`secretStore`](#spec.secretStore) | `object` | no | `{"backend":"kubernetes"}` | Default destination of the secrets the CRs bound to this instance emit (setup keys), when they list no `secretTargets`. Default: a Kubernetes `Secret`. |
+| [`tls`](#spec.tls) | `object` | no | `{"insecureSkipVerify":false}` | TLS verification of the connection above. Default: the platform trust store. |
+| [`tokenRotation`](#spec.tokenRotation) | `object` | no | `{"enabled":true,"renewBefore":"720h","serviceUser":"weebo-netbird-operator"}` | The renewal of the token above before it expires. |
+| [`tokenSecretRef`](#spec.tokenSecretRef) | `object` | yes |  | A personal access token of a NetBird service user (role `admin`), sent as `Authorization: Token`. Read on every reconcile: rotating it needs no restart. The operator renews it itself (`tokenRotation`). |
+| `url` | `string` | yes |  | Base URL of the NetBird server, the API being `<url>/api`, e.g. `http://netbird-management.vpn.svc.cluster.local`. |
+
+### `spec.secretStore` [#spec.secretStore]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `backend` | `string` | no | `"kubernetes"` | Backend of a CR's implicit target (one named after the CR, when it lists no `secretTargets`).<br /><br />Values: `"kubernetes"`, `"vault"` |
+| [`vault`](#spec.secretStore.vault) | `object` | no |  | The Vault connection a `vault` target writes through. |
+
+### `spec.secretStore.vault` [#spec.secretStore.vault]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `address` | `string` | yes |  | Vault server address, e.g. `https://vault.example.com:8200`. |
+| [`caSecretRef`](#spec.secretStore.vault.caSecretRef) | `object` | no |  | A private CA to verify Vault's TLS with: a PEM bundle under `key` of a `Secret`. Unset: the system trust store. |
+| `kubernetesAuthMount` | `string` | no | `"kubernetes"` | Mount path of Vault's Kubernetes auth backend. |
+| `kubernetesAuthRole` | `string` | yes |  | Vault Kubernetes-auth role the operator authenticates as. |
+| `mount` | `string` | yes |  | KV v2 secrets engine mount (e.g. `secret`) secrets are written under. |
+| [`pathGrants`](#spec.secretStore.vault.pathGrants) | `object[]` | no |  | Vault paths this instance's CRs may write to outside their namespace's subtree `<pathPrefix>/<namespace>/`, per namespace — the paths a migration takes over as they are (`reserved/…`). The Vault policy of the operator's role stays the hard bound.<br /><br />Constraints: `maxItems: 32` |
+| `pathPrefix` | `string` | no | `"weebo-netbird"` | Path prefix under `mount`: the default KV path of a target is `<pathPrefix>/<namespace>/<name>`. Empty: `<namespace>/<name>`. An explicit `path` must stay under `<pathPrefix>/<namespace>/` unless `pathGrants` opens it.<br /><br />With an empty prefix, a path holding a value no CR owns (written by another tool) is taken over by the first CR writing it: only the Vault policy of the operator's role then keeps a CR away from such values. |
+
+**Rules**
+
+- pathGrants name namespaces: every object writing secrets is namespaced, clusterScoped grants never apply — `!has(self.pathGrants) || self.pathGrants.all(g, !has(g.clusterScoped) || !g.clusterScoped)`
+
+### `spec.secretStore.vault.caSecretRef` [#spec.secretStore.vault.caSecretRef]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `key` | `string` | yes |  |  |
+| `name` | `string` | yes |  |  |
+| `namespace` | `string` | yes |  |  |
+
+### `spec.secretStore.vault.pathGrants[]` [#spec.secretStore.vault.pathGrants]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `clusterScoped` | `boolean` | no |  | The grant opens `paths` to cluster-scoped objects (instead of `namespaces`). |
+| `namespaces` | `string[]` | no |  | Namespaces whose objects may write `paths`: exact names, `*`, a prefix glob such as `team-*`, or a pattern capturing part of the name once, such as `dev-ws-{user}`. `team-*` opens the paths to every matching namespace; with `dev-ws-{user}`, a `{user}` path segment matches only the captured value (`dev-ws-max` may write `max/token`, not `bob/token`).<br /><br />Constraints: `maxItems: 64` |
+| `paths` | `string[]` | yes |  | Path patterns under the mount, compared segment by segment: a literal segment matches itself, `+` exactly one segment, `{name}` the value every namespace pattern of the grant captures as `name`, and a last `*` one or more. Each holds at least one literal or `{name}` segment, e.g. `shared/auth`, `+/auth`, `platform/*`, `{user}/forgejo-token`. Prefer exact paths where values not written by the operator live: a covered object may take over a value no object owns yet.<br /><br />Constraints: `minItems: 1`, `maxItems: 64` |
+
+**Rules**
+
+- a grant names namespaces or is clusterScoped, not both — `(has(self.namespaces) && size(self.namespaces) > 0) != (has(self.clusterScoped) && self.clusterScoped)`
+- `paths[]`: a path pattern has no "." or ".." segment — `!self.matches('(^|/)\\.\\.?(/|$)')`
+- `paths[]`: a path pattern has at least one literal segment — `self.matches('(^|/)[^/*+]+(/|$)')`
+
+### `spec.tls` [#spec.tls]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| [`caSecretRef`](#spec.tls.caSecretRef) | `object` | no |  | Optional custom CA certificate to verify the instance's TLS with, read from a Kubernetes `Secret` (the referenced `key` must hold a PEM bundle). Use this to trust a private CA without mounting it into the operator pod — the operator reads the Secret via the API and hands the PEM to its HTTP client. It is added *on top of* the platform trust store, so publicly-signed endpoints keep working. When unset, only the platform trust store (plus the usual `SSL_CERT_FILE`/`SSL_CERT_DIR` env vars) is used. |
+| `insecureSkipVerify` | `boolean` | no | `false` | Skip certificate verification entirely — insecure, intended only for throwaway/self-signed instances. Prefer `caSecretRef` below, which trusts a private CA without turning verification off. |
+
+### `spec.tls.caSecretRef` [#spec.tls.caSecretRef]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `key` | `string` | yes |  |  |
+| `name` | `string` | yes |  |  |
+| `namespace` | `string` | yes |  |  |
+
+### `spec.tokenRotation` [#spec.tokenRotation]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `enabled` | `boolean` | no | `true` | Renew the token. Turn off when a third party writes the token Secret (an ExternalSecret would undo the renewal). |
+| `renewBefore` | `string` | no | `"720h"` | How long before its expiry the token is renewed, e.g. `720h`.<br /><br />Constraints: `pattern: ^([0-9]+[hms])+$` |
+| `serviceUser` | `string` | no | `"weebo-netbird-operator"` | The NetBird service user the token belongs to. Its tokens are listed to find the one in use, and the new one is created on it.<br /><br />Constraints: `minLength: 1` |
+
+### `spec.tokenSecretRef` [#spec.tokenSecretRef]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `key` | `string` | yes |  |  |
+| `name` | `string` | yes |  |  |
+| `namespace` | `string` | yes |  |  |
+
+## Build a manifest
+
+Answer the questions and fill in the fields: the YAML preview updates as you type, ready to copy or download and `kubectl apply`.
+
+<CrdForm kind="NetbirdInstance" />

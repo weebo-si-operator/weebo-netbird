@@ -1,0 +1,23 @@
+---
+title: CRD reference
+description: Every kind the operator adds, its fields, and an interactive manifest builder.
+---
+
+Each page lists a kind's `spec` fields, shows a minimal example, and has a
+form that builds a ready-to-apply manifest. These pages are generated from
+the CRDs themselves, so they always match the installed version. For the
+ideas behind the fields, start with [Concepts](/docs/concepts).
+
+| Kind | Scope | Description |
+| --- | --- | --- |
+| [`NetbirdInstance`](/docs/crds/netbirdinstance) | Cluster | Connection to one NetBird server driven through its REST API (external mode). |
+| [`NetbirdLocalInstance`](/docs/crds/netbirdlocalinstance) | Namespaced | A NetBird server owned by a namespace: its token is that namespace's, and only its objects use it unless `sharedWith` says otherwise. |
+| [`NetbirdNamespacePolicy`](/docs/crds/netbirdnamespacepolicy) | Cluster | Namespace allow-list of the namespaced kinds, enforced by the admission webhook (CREATE/UPDATE) and re-checked by every reconciler before any NetBird call. |
+| [`NetbirdAccountSettings`](/docs/crds/netbirdaccountsettings) | Cluster | The settings of the instance's NetBird account (one account per self-hosted server). |
+| [`NetbirdIdentityProvider`](/docs/crds/netbirdidentityprovider) | Cluster | An identity provider of NetBird's embedded IdP (the users of the dashboard and of the clients log in through it). |
+| [`NetbirdGroup`](/docs/crds/netbirdgroup) | Cluster | A NetBird group, the unit every route, policy, setup key and network resource points at. |
+| [`NetbirdSetupKey`](/docs/crds/netbirdsetupkey) | Namespaced | A NetBird setup key, its value published to `secretTargets` (NetBird shows it once, at creation). |
+| [`NetbirdPolicy`](/docs/crds/netbirdpolicy) | Namespaced | A NetBird access-control policy, its rules embedded (NetBird has no endpoint per rule, D8): the whole list is owned, compared by rule name. |
+| [`NetbirdNetwork`](/docs/crds/netbirdnetwork) | Namespaced | A NetBird network, its resources and routers embedded (D6): they only make sense in it. |
+| [`NetbirdRoute`](/docs/crds/netbirdroute) | Namespaced | A NetBird network route (`/api/routes`): a CIDR (exit nodes included, `0.0.0.0/0`) or a list of domains, served by a peer or the peers of some groups, to the peers of `groups`. |
+| [`NetbirdNameserverGroup`](/docs/crds/netbirdnameservergroup) | Namespaced | A NetBird nameserver group: the DNS servers the peers of `groups` use, for every domain (`primary`) or for `domains`. |
