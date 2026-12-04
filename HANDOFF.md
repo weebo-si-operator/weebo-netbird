@@ -1,8 +1,12 @@
 # weebo-netbird — handoff (RFC 0010, phase 0 + v0.1.0 scope + importer)
 
-State on 2026-12-04. Pushed to `main` on
-https://github.com/weebo-si-operator/weebo-netbird (private); no tag, no
-release yet.
+State on 2026-12-04. https://github.com/weebo-si-operator/weebo-netbird
+(private), released **v0.1.2** (v0.1.1 before it; the v0.1.0 tag was
+dropped after a failed publish). v0.1.2 holds the fixes of the
+production-readiness review: setup keys, token rotation, metered gateway,
+canonical values, pinned peers, one server per URL, guides, e2e on kind,
+perf harness. Not deployed anywhere yet (target: weebo5's `vpn`
+namespace, RFC phase 1).
 On weebo-operator-kit **v0.36.0** (`SecretStore::read`, Vault targets
 merged into the path with `owner-keys`).
 Design: weebo-operator-kit `docs/rfc-0010-netbird.md`. Spike findings:
@@ -189,6 +193,12 @@ D27 masked prefix, rate-limit answer, each kind's CRUD.
   `Retry-After`; IdP secret never read back.
 
 ## Open points
+
+- Requests to the apiserver at rest: the perf harness measures 57.8
+  req/min with nothing to reconcile (budget 60, mostly Lease renewals),
+  and about 220 req/min with 300 objects in place (each periodic
+  reconcile re-reads its CR and patches its status). Not measured by a
+  phase yet; worth a look before large accounts.
 
 - Importer limits: Vault targets on the instance's own mount only (no
   additional mounts, none configured in v0.1); one Vault login per setup
