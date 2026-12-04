@@ -8,15 +8,21 @@ publish.workspace = true
 [dependencies]
 api = { workspace = true }
 application = { workspace = true }
+domain = { workspace = true }
+netbird-client = { workspace = true }
 async-trait = { workspace = true }
+futures = { workspace = true }
+jiff = { workspace = true }
+k8s-openapi = { workspace = true }
 kube = { workspace = true }
 reqwest = { workspace = true }
 serde = { workspace = true }
+serde_json = { workspace = true }
 weebo-kit-adapters = { workspace = true }
 weebo-kit-api = { workspace = true }
 
 [dev-dependencies]
-serde_json = { workspace = true }
+application = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true }
 wiremock = { workspace = true }
 

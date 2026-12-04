@@ -9,19 +9,23 @@ publish.workspace = true
 domain = { workspace = true }
 api = { workspace = true }
 application = { workspace = true }
+async-trait = { workspace = true }
 axum = { workspace = true }
+jiff = { workspace = true }
 k8s-openapi = { workspace = true }
 kube = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+tracing = { workspace = true }
+weebo-kit-api = { workspace = true }
 weebo-kit-runtime = { workspace = true }
 
 [dev-dependencies]
+application = { workspace = true, features = ["test-support"] }
 adapters-outbound = { workspace = true }
 weebo-kit-adapters = { workspace = true }
 testkit = { workspace = true }
-weebo-kit-api = { workspace = true }
 tokio = { workspace = true }
 tracing-subscriber = { workspace = true }
 

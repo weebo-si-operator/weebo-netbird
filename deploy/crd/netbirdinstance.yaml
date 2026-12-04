@@ -14,6 +14,9 @@ spec:
     - jsonPath: .spec.url
       name: URL
       type: string
+    - jsonPath: .status.version
+      name: Version
+      type: string
     - jsonPath: .status.conditions[?(@.type=='Ready')].status
       name: Ready
       type: string
@@ -27,15 +30,215 @@ spec:
         properties:
           spec:
             description: |-
-              Connection to one Netbird server. Cluster-scoped: an org-wide piece
-              of infrastructure, not owned by a namespace (a namespace's own server
-              is a `NetbirdLocalInstance`). `Ready` tells whether the server
-              answers with the token below.
+              Connection to one NetBird server driven through its REST API (external
+              mode). Cluster-scoped: an org-wide piece of infrastructure, not owned
+              by a namespace. `Ready` tells whether the server answers with the token
+              below, in a version this operator supports.
             properties:
+              secretStore:
+                default:
+                  backend: kubernetes
+                description: |-
+                  Default destination of the secrets the CRs bound to this instance
+                  emit (setup keys), when they list no `secretTargets`. Default: a
+                  Kubernetes `Secret`.
+                properties:
+                  backend:
+                    default: kubernetes
+                    description: |-
+                      Backend of a CR's implicit target (one named after the CR, when it
+                      lists no `secretTargets`).
+                    enum:
+                    - kubernetes
+                    - vault
+                    type: string
+                  vault:
+                    description: The Vault connection a `vault` target writes through.
+                    nullable: true
+                    properties:
+                      address:
+                        description: Vault server address, e.g. `https://vault.example.com:8200`.
+                        type: string
+                      caSecretRef:
+                        description: |-
+                          A private CA to verify Vault's TLS with: a PEM bundle under `key`
+                          of a `Secret`. Unset: the system trust store.
+                        nullable: true
+                        properties:
+                          key:
+                            type: string
+                          name:
+                            type: string
+                          namespace:
+                            type: string
+                        required:
+                        - key
+                        - name
+                        - namespace
+                        type: object
+                      kubernetesAuthMount:
+                        default: kubernetes
+                        description: Mount path of Vault's Kubernetes auth backend.
+                        type: string
+                      kubernetesAuthRole:
+                        description: Vault Kubernetes-auth role the operator authenticates as.
+                        type: string
+                      mount:
+                        description: KV v2 secrets engine mount (e.g. `secret`) secrets are written under.
+                        type: string
+                      pathGrants:
+                        description: |-
+                          Vault paths this instance's CRs may write to outside their
+                          namespace's subtree `<pathPrefix>/<namespace>/`, per namespace —
+                          the paths a migration takes over as they are (`reserved/…`). The
+                          Vault policy of the operator's role stays the hard bound.
+                        items:
+                          description: |-
+                            Paths of the instance's secret backend that objects may write to
+                            outside their namespace's subtree `<pathPrefix>/<namespace>/`. Opens
+                            them to every subject allowed to create an emitting object in a
+                            covered namespace, and cannot hand over a value another object owns.
+                          properties:
+                            clusterScoped:
+                              description: |-
+                                The grant opens `paths` to cluster-scoped objects (instead of
+                                `namespaces`).
+                              type: boolean
+                            namespaces:
+                              description: |-
+                                Namespaces whose objects may write `paths`: exact names, `*`, a
+                                prefix glob such as `team-*`, or a pattern capturing part of the
+                                name once, such as `dev-ws-{user}`. `team-*` opens the paths to every
+                                matching namespace; with `dev-ws-{user}`, a `{user}` path segment
+                                matches only the captured value (`dev-ws-max` may write
+                                `max/token`, not `bob/token`).
+                              items:
+                                maxLength: 64
+                                minLength: 1
+                                type: string
+                              maxItems: 64
+                              type: array
+                            paths:
+                              description: |-
+                                Path patterns under the mount, compared segment by segment: a
+                                literal segment matches itself, `+` exactly one segment, `{name}`
+                                the value every namespace pattern of the grant captures as `name`,
+                                and a last `*` one or more. Each holds at least one literal or
+                                `{name}` segment, e.g. `shared/auth`, `+/auth`, `platform/*`,
+                                `{user}/forgejo-token`. Prefer exact paths where
+                                values not written by the operator live: a covered object may take
+                                over a value no object owns yet.
+                              items:
+                                maxLength: 512
+                                pattern: ^(?:(?:[^/*+{}]+|\+|\{[a-z][a-z0-9_]*\})/)*(?:[^/*+{}]+|\+|\*|\{[a-z][a-z0-9_]*\})$
+                                type: string
+                                x-kubernetes-validations:
+                                - message: a path pattern has no "." or ".." segment
+                                  rule: '!self.matches(''(^|/)\\.\\.?(/|$)'')'
+                                - message: a path pattern has at least one literal segment
+                                  rule: self.matches('(^|/)[^/*+]+(/|$)')
+                              maxItems: 64
+                              minItems: 1
+                              type: array
+                          required:
+                          - paths
+                          type: object
+                          x-kubernetes-validations:
+                          - message: a grant names namespaces or is clusterScoped, not both
+                            rule: (has(self.namespaces) && size(self.namespaces) > 0) != (has(self.clusterScoped) && self.clusterScoped)
+                        maxItems: 32
+                        type: array
+                      pathPrefix:
+                        default: weebo-netbird
+                        description: |-
+                          Path prefix under `mount`: the default KV path of a target is
+                          `<pathPrefix>/<namespace>/<name>`. Empty: `<namespace>/<name>`. An
+                          explicit `path` must stay under `<pathPrefix>/<namespace>/` unless
+                          `pathGrants` opens it.
+
+                          With an empty prefix, a path holding a value no CR owns (written by
+                          another tool) is taken over by the first CR writing it: only the
+                          Vault policy of the operator's role then keeps a CR away from such
+                          values.
+                        type: string
+                    required:
+                    - address
+                    - kubernetesAuthRole
+                    - mount
+                    type: object
+                    x-kubernetes-validations:
+                    - message: 'pathGrants name namespaces: every object writing secrets is namespaced, clusterScoped grants never apply'
+                      rule: '!has(self.pathGrants) || self.pathGrants.all(g, !has(g.clusterScoped) || !g.clusterScoped)'
+                type: object
+              tls:
+                default:
+                  insecureSkipVerify: false
+                description: |-
+                  TLS verification of the connection above. Default: the platform
+                  trust store.
+                properties:
+                  caSecretRef:
+                    description: |-
+                      Optional custom CA certificate to verify the instance's TLS with,
+                      read from a Kubernetes `Secret` (the referenced `key` must hold a PEM
+                      bundle). Use this to trust a private CA without mounting it into the
+                      operator pod — the operator reads the Secret via the API and hands the
+                      PEM to its HTTP client. It is added *on top of* the platform trust
+                      store, so publicly-signed endpoints keep working. When unset, only the
+                      platform trust store (plus the usual `SSL_CERT_FILE`/`SSL_CERT_DIR`
+                      env vars) is used.
+                    nullable: true
+                    properties:
+                      key:
+                        type: string
+                      name:
+                        type: string
+                      namespace:
+                        type: string
+                    required:
+                    - key
+                    - name
+                    - namespace
+                    type: object
+                  insecureSkipVerify:
+                    default: false
+                    description: |-
+                      Skip certificate verification entirely — insecure, intended only for
+                      throwaway/self-signed instances. Prefer `caSecretRef` below, which
+                      trusts a private CA without turning verification off.
+                    type: boolean
+                type: object
+              tokenRotation:
+                default:
+                  enabled: true
+                  renewBefore: 720h
+                  serviceUser: weebo-netbird-operator
+                description: The renewal of the token above before it expires.
+                properties:
+                  enabled:
+                    default: true
+                    description: |-
+                      Renew the token. Turn off when a third party writes the token
+                      Secret (an ExternalSecret would undo the renewal).
+                    type: boolean
+                  renewBefore:
+                    default: 720h
+                    description: How long before its expiry the token is renewed, e.g. `720h`.
+                    pattern: ^([0-9]+[hms])+$
+                    type: string
+                  serviceUser:
+                    default: weebo-netbird-operator
+                    description: |-
+                      The NetBird service user the token belongs to. Its tokens are
+                      listed to find the one in use, and the new one is created on it.
+                    minLength: 1
+                    type: string
+                type: object
               tokenSecretRef:
                 description: |-
-                  The API token the operator authenticates with. Read on every
-                  reconcile: rotating it needs no restart.
+                  A personal access token of a NetBird service user (role `admin`),
+                  sent as `Authorization: Token`. Read on every reconcile: rotating it
+                  needs no restart. The operator renews it itself (`tokenRotation`).
                 properties:
                   key:
                     type: string
@@ -49,7 +252,9 @@ spec:
                 - namespace
                 type: object
               url:
-                description: Base URL of the Netbird server, e.g. `https://example.com`.
+                description: |-
+                  Base URL of the NetBird server, the API being `<url>/api`, e.g.
+                  `http://netbird-management.vpn.svc.cluster.local`.
                 type: string
             required:
             - tokenSecretRef
@@ -58,6 +263,12 @@ spec:
           status:
             nullable: true
             properties:
+              clientSecretHash:
+                description: |-
+                  An identity provider: SHA-256 of the client secret last sent
+                  (NetBird never returns it).
+                nullable: true
+                type: string
               conditions:
                 default: []
                 description: '`Ready`, carrying one of the operator''s reason codes.'
@@ -90,10 +301,7 @@ spec:
                   type: object
                 type: array
               instance:
-                description: |-
-                  The instance this object was resolved to and stays bound to: a
-                  `spec.instanceRef` by name only never silently moves to another
-                  instance created later under the same name.
+                description: The instance this object was resolved to and stays bound to.
                 nullable: true
                 properties:
                   kind:
@@ -112,6 +320,18 @@ spec:
                 - kind
                 - name
                 type: object
+              keyExpiresIn:
+                description: |-
+                  A setup key: the `expiresIn` it was created with (NetBird keeps
+                  only the expiry date).
+                format: uint64
+                minimum: 0.0
+                nullable: true
+                type: integer
+              lastRotation:
+                description: The `rotate-secret` nonce the emitted secret was last rotated for.
+                nullable: true
+                type: string
               observedGeneration:
                 description: The `metadata.generation` the last successful reconcile applied.
                 format: int64
@@ -119,9 +339,58 @@ spec:
                 type: integer
               remoteId:
                 description: |-
-                  Identifier of the remote object, as Netbird returned it. Its
-                  presence means this CR created (and owns) that object: the
-                  finalizer only deletes what is recorded here.
+                  Identifier of the remote object, as NetBird returned it. Its
+                  presence means this CR created (or was imported onto) that object:
+                  it is read by this id, never looked up by name, and the finalizer
+                  only deletes what is recorded here.
+                nullable: true
+                type: string
+              resources:
+                description: 'A network: the ids of its resources, by resource name.'
+                items:
+                  description: A NetBird id, by the name the CR gives it.
+                  properties:
+                    id:
+                      type: string
+                    name:
+                      type: string
+                  required:
+                  - id
+                  - name
+                  type: object
+                type: array
+              routers:
+                description: |-
+                  A network: the ids of its routers, by router name (`router-<index>`
+                  when unnamed).
+                items:
+                  description: A NetBird id, by the name the CR gives it.
+                  properties:
+                    id:
+                      type: string
+                    name:
+                      type: string
+                  required:
+                  - id
+                  - name
+                  type: object
+                type: array
+              token:
+                description: 'An instance: the operator''s token in use.'
+                nullable: true
+                properties:
+                  expiresAt:
+                    description: RFC 3339.
+                    type: string
+                  id:
+                    description: Its NetBird id.
+                    type: string
+                required:
+                - expiresAt
+                - id
+                type: object
+              version:
+                description: 'An instance: the NetBird version it answered with.'
                 nullable: true
                 type: string
             type: object

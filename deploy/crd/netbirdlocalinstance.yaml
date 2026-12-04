@@ -11,8 +11,11 @@ spec:
   scope: Namespaced
   versions:
   - additionalPrinterColumns:
-    - jsonPath: .spec.url
+    - jsonPath: .spec.external.url
       name: URL
+      type: string
+    - jsonPath: .status.version
+      name: Version
       type: string
     - jsonPath: .status.conditions[?(@.type=='Ready')].status
       name: Ready
@@ -27,11 +30,37 @@ spec:
         properties:
           spec:
             description: |-
-              Connection to one Netbird server, owned by a namespace: its token
-              is that namespace's, and only its objects use it unless `sharedWith`
-              says otherwise. What an operator limited to one namespace uses. `Ready`
-              tells whether the server answers with the token below.
+              A NetBird server owned by a namespace: its token is that namespace's,
+              and only its objects use it unless `sharedWith` says otherwise. Its
+              secrets are written as Kubernetes `Secret`s only. `external` drives an
+              existing server; `managed` (the operator deploying and bootstrapping
+              NetBird itself) comes in a later release and will be exclusive with it.
             properties:
+              external:
+                description: An existing NetBird server, driven through its REST API.
+                nullable: true
+                properties:
+                  tokenSecretRef:
+                    description: |-
+                      A personal access token of a NetBird service user, in a `Secret` of
+                      this namespace labelled `netbird.weebo.io/instance-token: "true"`
+                      (without the label the operator doesn't read it).
+                    properties:
+                      key:
+                        type: string
+                      name:
+                        type: string
+                    required:
+                    - key
+                    - name
+                    type: object
+                  url:
+                    description: Base URL of the NetBird server, the API being `<url>/api`.
+                    type: string
+                required:
+                - tokenSecretRef
+                - url
+                type: object
               sharedWith:
                 description: |-
                   Other namespaces (or cluster-scoped objects) allowed to use this
@@ -81,32 +110,74 @@ spec:
                       type: string
                     type: array
                 type: object
-              tokenSecretRef:
+              tls:
+                default:
+                  insecureSkipVerify: false
                 description: |-
-                  The API token the operator authenticates with, in a `Secret` of
-                  this namespace labelled
-                  `netbird.weebo.io/instance-token: "true"` (without the
-                  label the operator doesn't read it). Read on every reconcile:
-                  rotating it needs no restart.
+                  TLS verification of the API connection, the CA `Secret` in this
+                  namespace.
                 properties:
-                  key:
-                    type: string
-                  name:
-                    type: string
-                required:
-                - key
-                - name
+                  caSecretRef:
+                    description: |-
+                      Optional custom CA certificate (a PEM bundle under `key`) to verify
+                      the instance's TLS with, read from a `Secret` of the instance's own
+                      namespace. Added on top of the platform trust store.
+                    nullable: true
+                    properties:
+                      key:
+                        type: string
+                      name:
+                        type: string
+                    required:
+                    - key
+                    - name
+                    type: object
+                  insecureSkipVerify:
+                    default: false
+                    description: |-
+                      Skip certificate verification entirely — insecure, intended only for
+                      throwaway/self-signed instances. Prefer `caSecretRef` below.
+                    type: boolean
                 type: object
-              url:
-                description: Base URL of the Netbird server, e.g. `https://example.com`.
-                type: string
-            required:
-            - tokenSecretRef
-            - url
+              tokenRotation:
+                default:
+                  enabled: true
+                  renewBefore: 720h
+                  serviceUser: weebo-netbird-operator
+                description: The renewal of the token before it expires.
+                properties:
+                  enabled:
+                    default: true
+                    description: |-
+                      Renew the token. Turn off when a third party writes the token
+                      Secret (an ExternalSecret would undo the renewal).
+                    type: boolean
+                  renewBefore:
+                    default: 720h
+                    description: How long before its expiry the token is renewed, e.g. `720h`.
+                    pattern: ^([0-9]+[hms])+$
+                    type: string
+                  serviceUser:
+                    default: weebo-netbird-operator
+                    description: |-
+                      The NetBird service user the token belongs to. Its tokens are
+                      listed to find the one in use, and the new one is created on it.
+                    minLength: 1
+                    type: string
+                type: object
             type: object
+            x-kubernetes-validations:
+            - message: spec.external is required (spec.managed is not available yet)
+              rule: has(self.external)
           status:
             nullable: true
             properties:
+              clientSecretHash:
+                description: |-
+                  An identity provider: SHA-256 of the client secret last sent
+                  (NetBird never returns it).
+                nullable: true
+                type: string
               conditions:
                 default: []
                 description: '`Ready`, carrying one of the operator''s reason codes.'
@@ -139,10 +210,7 @@ spec:
                   type: object
                 type: array
               instance:
-                description: |-
-                  The instance this object was resolved to and stays bound to: a
-                  `spec.instanceRef` by name only never silently moves to another
-                  instance created later under the same name.
+                description: The instance this object was resolved to and stays bound to.
                 nullable: true
                 properties:
                   kind:
@@ -161,6 +229,18 @@ spec:
                 - kind
                 - name
                 type: object
+              keyExpiresIn:
+                description: |-
+                  A setup key: the `expiresIn` it was created with (NetBird keeps
+                  only the expiry date).
+                format: uint64
+                minimum: 0.0
+                nullable: true
+                type: integer
+              lastRotation:
+                description: The `rotate-secret` nonce the emitted secret was last rotated for.
+                nullable: true
+                type: string
               observedGeneration:
                 description: The `metadata.generation` the last successful reconcile applied.
                 format: int64
@@ -168,9 +248,58 @@ spec:
                 type: integer
               remoteId:
                 description: |-
-                  Identifier of the remote object, as Netbird returned it. Its
-                  presence means this CR created (and owns) that object: the
-                  finalizer only deletes what is recorded here.
+                  Identifier of the remote object, as NetBird returned it. Its
+                  presence means this CR created (or was imported onto) that object:
+                  it is read by this id, never looked up by name, and the finalizer
+                  only deletes what is recorded here.
+                nullable: true
+                type: string
+              resources:
+                description: 'A network: the ids of its resources, by resource name.'
+                items:
+                  description: A NetBird id, by the name the CR gives it.
+                  properties:
+                    id:
+                      type: string
+                    name:
+                      type: string
+                  required:
+                  - id
+                  - name
+                  type: object
+                type: array
+              routers:
+                description: |-
+                  A network: the ids of its routers, by router name (`router-<index>`
+                  when unnamed).
+                items:
+                  description: A NetBird id, by the name the CR gives it.
+                  properties:
+                    id:
+                      type: string
+                    name:
+                      type: string
+                  required:
+                  - id
+                  - name
+                  type: object
+                type: array
+              token:
+                description: 'An instance: the operator''s token in use.'
+                nullable: true
+                properties:
+                  expiresAt:
+                    description: RFC 3339.
+                    type: string
+                  id:
+                    description: Its NetBird id.
+                    type: string
+                required:
+                - expiresAt
+                - id
+                type: object
+              version:
+                description: 'An instance: the NetBird version it answered with.'
                 nullable: true
                 type: string
             type: object

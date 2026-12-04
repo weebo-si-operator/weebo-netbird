@@ -1,83 +1,136 @@
 //! Port traits: what the use-cases need from the outside world. One
 //! [`RemoteGateway`] per instance (`NetbirdInstance` or
-//! `NetbirdLocalInstance`), produced on demand by the
-//! [`GatewayFactory`]; which instance a CR lives on is the kit's
-//! [`InstanceDirectory`].
+//! `NetbirdLocalInstance`), produced on demand by the [`GatewayFactory`];
+//! which instance a CR lives on is the kit's [`InstanceDirectory`]; what
+//! the other CRs say, the [`ClusterReader`].
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use api::common::{SecretKeyRef, SecretStoreBackend, SecretTarget, VaultPathGrant};
+use api::namespace_policy::NamespaceRule;
 use domain::error::ReasonCode;
+use domain::model::{AccountSettings, Kind, Object, ResourceRef};
 pub use weebo_kit_application::instances::{
     BoundInstance, InstanceDirectory, InstanceError, ResolveError,
 };
+pub use weebo_kit_application::ports::{
+    ClusterError, PolicySource, SecretOwner, SecretStore, SecretStoreError, SecretStoreFactory,
+};
 
-/// A failed call to Netbird.
+/// A failed call to NetBird.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum GatewayError {
-    /// No answer: network error, timeout, gateway errors.
-    #[error("Netbird unreachable: {0}")]
-    Unreachable(String),
-    /// The token was refused.
-    #[error("Netbird refused the token: {0}")]
-    Unauthorized(String),
-    #[error("not found in Netbird: {0}")]
+    /// No answer: network error, timeout, 502/503/504.
+    #[error("NetBird unreachable: {0}")]
+    Unavailable(String),
+    /// 401/403: the token was refused.
+    #[error("NetBird refused the token: {0}")]
+    Rejected(String),
+    /// 429.
+    #[error("NetBird rate limit: {0}")]
+    RateLimited(String),
+    #[error("not found in NetBird: {0}")]
     NotFound(String),
+    /// 409: a name NetBird keeps unique is taken.
+    #[error("{0}")]
+    Conflict(String),
+    /// 400/422: NetBird refused the request; its message says why.
+    #[error("NetBird refused: {0}")]
+    Refused(String),
     /// Any other unexpected answer.
-    #[error("Netbird API error: {0}")]
+    #[error("NetBird API error: {0}")]
     Api(String),
 }
 
 impl GatewayError {
     pub fn reason(&self) -> ReasonCode {
         match self {
-            GatewayError::Unreachable(_) => ReasonCode::InstanceUnreachable,
-            GatewayError::Unauthorized(_) => ReasonCode::InstanceUnauthorized,
-            GatewayError::NotFound(_) | GatewayError::Api(_) => ReasonCode::RemoteError,
+            GatewayError::Unavailable(_) => ReasonCode::NetbirdUnavailable,
+            GatewayError::Rejected(_) => ReasonCode::TokenRejected,
+            GatewayError::RateLimited(_) => ReasonCode::RateLimited,
+            GatewayError::Conflict(_) => ReasonCode::NetbirdObjectAlreadyExists,
+            GatewayError::NotFound(_) | GatewayError::Refused(_) | GatewayError::Api(_) => {
+                ReasonCode::RemoteError
+            }
         }
     }
 }
 
-/// A remote object: the desired state the gateway creates, or the one it
-/// reads back.
+/// A NetBird object known by id and name (a group, a peer).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RemoteObject {
-    pub name: String,
-    /// Desired: `None` is no opinion, the remote value is left alone.
-    pub description: Option<String>,
-}
-
-/// A remote object as read: its identifier and its current state.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Remote {
+pub struct Named {
     pub id: String,
-    pub object: RemoteObject,
+    pub name: String,
 }
 
-/// The fields of an update: `None` is not sent. Built from the desired
-/// state with every field already holding its value removed
-/// (`domain::Drift`), so an update only carries what drifted.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ObjectPatch {
-    pub description: Option<String>,
+/// What a creation returned: the new id, and the value NetBird shows only
+/// once (a setup key's).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Created {
+    pub id: String,
+    pub secret: Option<String>,
 }
 
-/// Talks to one Netbird instance.
+/// A personal access token of a user.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Token {
+    pub id: String,
+    pub name: String,
+    /// Unix seconds.
+    pub expires_at: i64,
+    /// Unix seconds; stamped by every request made with the token.
+    pub last_used: Option<i64>,
+}
+
+/// A token just created: its value is shown this once.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewToken {
+    pub token: Token,
+    pub plain: String,
+}
+
+/// Talks to one NetBird instance.
 ///
 /// `#[async_trait]` rather than native `async fn` in trait: it is used as
 /// `dyn RemoteGateway`, and native async-fn-in-traits are not
 /// `dyn`-compatible.
 #[async_trait::async_trait]
 pub trait RemoteGateway: Send + Sync {
-    /// Whether the instance answers and accepts the token.
-    async fn ping(&self) -> Result<(), GatewayError>;
-    /// The object `name`, `None` when there is none.
-    async fn read(&self, name: &str) -> Result<Option<Remote>, GatewayError>;
-    /// Creates the object; returns its remote identifier.
-    async fn create(&self, object: &RemoteObject) -> Result<String, GatewayError>;
-    /// Sends the fields of `patch` (only those) to the object `name`.
-    async fn update(&self, name: &str, patch: &ObjectPatch) -> Result<(), GatewayError>;
-    /// Deletes the object `name`; `NotFound` when it is already gone.
-    async fn delete(&self, name: &str) -> Result<(), GatewayError>;
+    /// `GET /api/instance/version`: the management version.
+    async fn version(&self) -> Result<String, GatewayError>;
+    /// The object `id` of `kind`, `None` when there is none.
+    async fn read(&self, kind: &Kind, id: &str) -> Result<Option<Object>, GatewayError>;
+    async fn create(&self, kind: &Kind, object: &Object) -> Result<Created, GatewayError>;
+    /// Writes the owned fields of `object` on `id`. NetBird's `PUT`
+    /// replaces the whole object: the implementation re-reads it and sends
+    /// every other field back as read (D9).
+    async fn update(&self, kind: &Kind, id: &str, object: &Object) -> Result<(), GatewayError>;
+    /// `NotFound` when it is already gone.
+    async fn delete(&self, kind: &Kind, id: &str) -> Result<(), GatewayError>;
+    async fn groups(&self) -> Result<Vec<Named>, GatewayError>;
+    async fn peers(&self) -> Result<Vec<Named>, GatewayError>;
+    /// The account's id and settings (one account per self-hosted server).
+    async fn account(&self) -> Result<(String, AccountSettings), GatewayError>;
+    /// Writes the `Some` fields of `settings`, every other setting sent
+    /// back as read (D9).
+    async fn update_account(
+        &self,
+        id: &str,
+        settings: &AccountSettings,
+    ) -> Result<(), GatewayError>;
+    async fn dns_disabled_groups(&self) -> Result<Vec<String>, GatewayError>;
+    async fn set_dns_disabled_groups(&self, groups: &[String]) -> Result<(), GatewayError>;
+    /// The id of the service user named `name`.
+    async fn service_user(&self, name: &str) -> Result<Option<String>, GatewayError>;
+    async fn tokens(&self, user: &str) -> Result<Vec<Token>, GatewayError>;
+    async fn create_token(
+        &self,
+        user: &str,
+        name: &str,
+        days: u32,
+    ) -> Result<NewToken, GatewayError>;
+    async fn delete_token(&self, user: &str, id: &str) -> Result<(), GatewayError>;
 }
 
 /// Why no gateway could be built for an instance.
@@ -139,3 +192,73 @@ pub fn instance_reason(err: &InstanceError) -> ReasonCode {
         },
     }
 }
+
+/// A referenced CR as its status shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct RefState {
+    pub remote_id: Option<String>,
+    pub ready: bool,
+    pub instance: Option<BoundInstance>,
+    /// A `NetbirdNetwork`: its resources, by name.
+    pub resources: BTreeMap<String, ResourceRef>,
+}
+
+/// What the webhook and the reconcilers read of an instance.
+#[derive(Debug, Clone, PartialEq)]
+pub struct InstanceSettings {
+    /// Its `Ready` condition is `True`.
+    pub ready: bool,
+    pub default_backend: SecretStoreBackend,
+    pub vault: Option<VaultPaths>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct VaultPaths {
+    pub mount: String,
+    pub path_prefix: String,
+    pub path_grants: Vec<VaultPathGrant>,
+}
+
+/// The cluster as the use-cases read it: other CRs and Secrets.
+#[async_trait::async_trait]
+pub trait ClusterReader: Send + Sync {
+    /// The `NetbirdGroup` `name` (cluster-scoped).
+    async fn group(&self, name: &str) -> Result<Option<RefState>, ClusterError>;
+    /// The `NetbirdNetwork` `name` of `namespace`.
+    async fn network(&self, namespace: &str, name: &str) -> Result<Option<RefState>, ClusterError>;
+    /// The names of the `NetbirdAccountSettings` bound to `instance`,
+    /// oldest first.
+    async fn account_settings_on(
+        &self,
+        instance: &BoundInstance,
+    ) -> Result<Vec<String>, ClusterError>;
+    /// The instance's readiness and secret store.
+    async fn instance_settings(
+        &self,
+        instance: &BoundInstance,
+    ) -> Result<Option<InstanceSettings>, ClusterError>;
+    /// The value under `key` of a `Secret`, `None` when missing.
+    async fn secret_value(&self, secret: &SecretKeyRef) -> Result<Option<String>, ClusterError>;
+    /// Writes `value` under `key` of an existing `Secret` (the instance's
+    /// token, renewed).
+    async fn write_secret_value(
+        &self,
+        secret: &SecretKeyRef,
+        value: &str,
+    ) -> Result<(), ClusterError>;
+}
+
+/// Reads back what the secret stores hold (D27): only a value `owner`
+/// wrote, `None` for an absent one or another owner's.
+#[async_trait::async_trait]
+pub trait SecretValues: Send + Sync {
+    async fn read(
+        &self,
+        instance: &BoundInstance,
+        target: &SecretTarget,
+        owner: &SecretOwner<'_>,
+    ) -> Result<Option<BTreeMap<String, String>>, SecretStoreError>;
+}
+
+/// The namespace policies, as the CRD spells their rules.
+pub type Policies = dyn PolicySource<NamespaceRule>;

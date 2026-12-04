@@ -5,12 +5,18 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use adapters_inbound::controller::kinds;
 use adapters_inbound::controller::{self, Ctx, Shutdown};
-use adapters_inbound::webhook;
-use adapters_outbound::{HttpGatewayFactory, OperatorInstances};
-use api::{Instance, LocalInstance, Object};
+use adapters_inbound::webhook::{self, WebhookState};
+use adapters_outbound::{
+    KubeClusterReader, NetbirdGatewayFactory, NetbirdSecretStoreFactory, OperatorInstances,
+};
+use api::{
+    Instance, LocalInstance, NetbirdAccountSettings, NetbirdGroup, NetbirdIdentityProvider,
+    NetbirdNameserverGroup, NetbirdNamespacePolicy, NetbirdNetwork, NetbirdPolicy, NetbirdRoute,
+    NetbirdSetupKey,
+};
 use kube::Client;
-use kube::api::ApiResource;
 use kube::runtime::events::{Recorder, Reporter};
 use weebo_kit_runtime::shared::{LISTED_TIMEOUT, SharedWatch};
 use weebo_kit_runtime::{Health, WatchScope, leader, telemetry, webhook_server};
@@ -37,7 +43,6 @@ async fn operator() -> anyhow::Result<()> {
             );
             Ok(())
         }
-        Some("migrate-instance-ref") => migrate_instance_ref().await,
         Some(other) => Err(anyhow::anyhow!("unknown command {other:?}")),
         None => run(&telemetry).await,
     };
@@ -46,40 +51,6 @@ async fn operator() -> anyhow::Result<()> {
     }
     telemetry.shutdown();
     result
-}
-
-/// `migrate-instance-ref [--dry-run]`: rewrites the CRs written when
-/// `spec.instanceRef` was a bare name (`main` → `{name: main}`). Offline:
-/// operator stopped, new CRDs applied, then this, then the operator.
-async fn migrate_instance_ref() -> anyhow::Result<()> {
-    let dry_run = std::env::args().any(|a| a == "--dry-run");
-    // An `Err` only means a provider is installed already.
-    if rustls::crypto::aws_lc_rs::default_provider()
-        .install_default()
-        .is_err()
-    {
-        tracing::debug!("a rustls crypto provider was already installed");
-    }
-    let client = Client::try_default().await?;
-    let kinds = [ApiResource::erase::<Object>(&())];
-    let migration = weebo_kit_adapters::migrate::migrate_instance_refs(
-        &client,
-        &kinds,
-        controller::FIELD_MANAGER,
-        dry_run,
-    )
-    .await
-    .map_err(|e| anyhow::anyhow!(e))?;
-    let verb = if dry_run { "to migrate" } else { "migrated" };
-    for id in &migration.migrated {
-        println!("{verb}: {id}");
-    }
-    println!(
-        "{} {verb}, {} unchanged",
-        migration.migrated.len(),
-        migration.unchanged
-    );
-    Ok(())
 }
 
 async fn run(telemetry: &telemetry::Telemetry) -> anyhow::Result<()> {
@@ -105,9 +76,17 @@ async fn run(telemetry: &telemetry::Telemetry) -> anyhow::Result<()> {
     // the scope can't watch.
     let scope = WatchScope::from_env()?;
     scope.ensure::<LocalInstance>()?;
-    scope.ensure::<Object>()?;
+    scope.ensure::<NetbirdSetupKey>()?;
+    scope.ensure::<NetbirdPolicy>()?;
+    scope.ensure::<NetbirdRoute>()?;
+    scope.ensure::<NetbirdNameserverGroup>()?;
+    scope.ensure::<NetbirdNetwork>()?;
     if scope.cluster_kinds() {
         scope.ensure::<Instance>()?;
+        scope.ensure::<NetbirdNamespacePolicy>()?;
+        scope.ensure::<NetbirdGroup>()?;
+        scope.ensure::<NetbirdAccountSettings>()?;
+        scope.ensure::<NetbirdIdentityProvider>()?;
     }
     tracing::info!(
         namespace = ?scope.watched_namespace(),
@@ -140,9 +119,27 @@ async fn run(telemetry: &telemetry::Telemetry) -> anyhow::Result<()> {
     );
 
     let holder_id = std::env::var("HOSTNAME").unwrap_or_else(|_| uuid::Uuid::new_v4().to_string());
+    let cluster = Arc::new(KubeClusterReader::new(client.clone(), instances.clone()));
+    let stores = Arc::new(NetbirdSecretStoreFactory::new(
+        client.clone(),
+        instances.clone(),
+    ));
+    let state = WebhookState {
+        policies: cluster.clone(),
+        instances: Some(instances.clone()),
+        cluster: Some(cluster.clone()),
+        client: Some(client.clone()),
+    };
     let ctx = Arc::new(Ctx {
         client: client.clone(),
-        gateways: Arc::new(HttpGatewayFactory::new(client.clone(), instances.clone())),
+        gateways: Arc::new(NetbirdGatewayFactory::new(
+            client.clone(),
+            instances.clone(),
+        )),
+        cluster: cluster.clone(),
+        policies: cluster,
+        stores: stores.clone(),
+        values: stores,
         instances,
         recorder: Recorder::new(
             client.clone(),
@@ -157,13 +154,12 @@ async fn run(telemetry: &telemetry::Telemetry) -> anyhow::Result<()> {
         watches,
     });
 
-    // The HTTPS server (probes, the scope guard, and an admission webhook
-    // once there is one) runs on every replica, before and regardless of leadership: a
+    // The HTTPS server (probes, the scope guard, the admission webhook) runs on every replica, before and regardless of leadership: a
     // standby must stay ready, and a leader-only webhook would turn every
     // failover into an outage. On shutdown it keeps answering while
     // endpoints drain.
     let server = webhook_server::spawn(
-        webhook::router(health.clone(), scope),
+        webhook::router(state, health.clone(), scope),
         health,
         shutdown.clone(),
     )
@@ -188,15 +184,25 @@ async fn run(telemetry: &telemetry::Telemetry) -> anyhow::Result<()> {
     };
 
     tracing::info!("starting controllers");
-    let cluster_instances = async {
+    let cluster_kinds = async {
         if ctx.scope.cluster_kinds() {
-            controller::instance::run(client.clone(), ctx.clone()).await;
+            tokio::join!(
+                controller::instance::run(client.clone(), ctx.clone()),
+                controller::namespace_policy::run(client.clone(), ctx.clone()),
+                kinds::run::<NetbirdGroup>(client.clone(), ctx.clone()),
+                kinds::run::<NetbirdAccountSettings>(client.clone(), ctx.clone()),
+                kinds::run::<NetbirdIdentityProvider>(client.clone(), ctx.clone()),
+            );
         }
     };
     tokio::join!(
-        cluster_instances,
+        cluster_kinds,
         controller::local_instance::run(client.clone(), ctx.clone()),
-        controller::object::run(client.clone(), ctx.clone()),
+        kinds::run::<NetbirdSetupKey>(client.clone(), ctx.clone()),
+        kinds::run::<NetbirdPolicy>(client.clone(), ctx.clone()),
+        kinds::run::<NetbirdRoute>(client.clone(), ctx.clone()),
+        kinds::run::<NetbirdNameserverGroup>(client.clone(), ctx.clone()),
+        kinds::run::<NetbirdNetwork>(client.clone(), ctx.clone()),
     );
     // Every controller returns once the shutdown signal arrived and its
     // in-flight reconciles finished: hand the lease over right away

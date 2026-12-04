@@ -1,0 +1,271 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: netbirdidentityproviders.netbird.weebo.io
+spec:
+  group: netbird.weebo.io
+  names:
+    kind: NetbirdIdentityProvider
+    plural: netbirdidentityproviders
+    singular: netbirdidentityprovider
+  scope: Cluster
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.type
+      name: Type
+      type: string
+    - jsonPath: .status.instance.name
+      name: Instance
+      type: string
+    - jsonPath: .status.conditions[?(@.type=='Ready')].status
+      name: Ready
+      type: string
+    - jsonPath: .status.conditions[?(@.type=='Ready')].reason
+      name: Reason
+      type: string
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: Auto-generated derived type for NetbirdIdentityProviderSpec via `CustomResource`
+        properties:
+          spec:
+            description: |-
+              An identity provider of NetBird's embedded IdP (the users of the
+              dashboard and of the clients log in through it). Its client secret is
+              never read back: a hash in the status tells when the Secret changed.
+            properties:
+              clientIdSecretRef:
+                description: The OAuth2 client id, in a `Secret`.
+                properties:
+                  key:
+                    type: string
+                  name:
+                    type: string
+                  namespace:
+                    type: string
+                required:
+                - key
+                - name
+                - namespace
+                type: object
+              clientSecretRef:
+                description: |-
+                  The OAuth2 client secret, in a `Secret`. Read on every reconcile: a
+                  changed value is sent again.
+                properties:
+                  key:
+                    type: string
+                  name:
+                    type: string
+                  namespace:
+                    type: string
+                required:
+                - key
+                - name
+                - namespace
+                type: object
+              deletionPolicy:
+                default: Delete
+                description: What happens to the NetBird object when its CR is deleted.
+                enum:
+                - Delete
+                - Orphan
+                type: string
+              displayName:
+                description: 'The name the login page shows. Default: `metadata.name`.'
+                nullable: true
+                type: string
+              instanceRef:
+                description: |-
+                  The instance the provider lives on. Unset: the only
+                  `NetbirdInstance`.
+                nullable: true
+                properties:
+                  kind:
+                    description: The kind of instance a reference designates.
+                    enum:
+                    - Instance
+                    - LocalInstance
+                    nullable: true
+                    type: string
+                  name:
+                    description: '`metadata.name` of the instance.'
+                    type: string
+                  namespace:
+                    description: |-
+                      Namespace of a `LocalInstance`. Defaults to this object's own;
+                      required on a cluster-scoped object. Another namespace's local
+                      instance must share itself with this one (its `sharedWith`).
+                    nullable: true
+                    type: string
+                required:
+                - name
+                type: object
+                x-kubernetes-validations:
+                - message: namespace only applies to kind LocalInstance
+                  rule: '!has(self.namespace) || !has(self.kind) || self.kind == ''LocalInstance'''
+              issuer:
+                description: |-
+                  The OIDC issuer, `https://` (NetBird fetches its discovery
+                  document at creation).
+                pattern: ^https://
+                type: string
+              type:
+                enum:
+                - oidc
+                - zitadel
+                - entra
+                - google
+                - okta
+                - pocketid
+                - microsoft
+                - adfs
+                type: string
+            required:
+            - clientIdSecretRef
+            - clientSecretRef
+            - issuer
+            - type
+            type: object
+          status:
+            nullable: true
+            properties:
+              clientSecretHash:
+                description: |-
+                  An identity provider: SHA-256 of the client secret last sent
+                  (NetBird never returns it).
+                nullable: true
+                type: string
+              conditions:
+                default: []
+                description: '`Ready`, carrying one of the operator''s reason codes.'
+                items:
+                  properties:
+                    lastTransitionTime:
+                      description: Time is a wrapper around time.Time which supports correct marshaling to YAML and JSON.  Wrappers are provided for many of the factory methods that the time package offers.
+                      format: date-time
+                      nullable: true
+                      type: string
+                    message:
+                      type: string
+                    observedGeneration:
+                      format: int64
+                      nullable: true
+                      type: integer
+                    reason:
+                      description: One of the operator's reason codes — never a hand-written string.
+                      type: string
+                    status:
+                      description: '`"True"`, `"False"`, or `"Unknown"`.'
+                      type: string
+                    type:
+                      type: string
+                  required:
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+              instance:
+                description: The instance this object was resolved to and stays bound to.
+                nullable: true
+                properties:
+                  kind:
+                    description: '`Instance` or `LocalInstance`.'
+                    enum:
+                    - Instance
+                    - LocalInstance
+                    type: string
+                  name:
+                    type: string
+                  namespace:
+                    description: The local instance's namespace; absent for a cluster-scoped one.
+                    nullable: true
+                    type: string
+                required:
+                - kind
+                - name
+                type: object
+              keyExpiresIn:
+                description: |-
+                  A setup key: the `expiresIn` it was created with (NetBird keeps
+                  only the expiry date).
+                format: uint64
+                minimum: 0.0
+                nullable: true
+                type: integer
+              lastRotation:
+                description: The `rotate-secret` nonce the emitted secret was last rotated for.
+                nullable: true
+                type: string
+              observedGeneration:
+                description: The `metadata.generation` the last successful reconcile applied.
+                format: int64
+                nullable: true
+                type: integer
+              remoteId:
+                description: |-
+                  Identifier of the remote object, as NetBird returned it. Its
+                  presence means this CR created (or was imported onto) that object:
+                  it is read by this id, never looked up by name, and the finalizer
+                  only deletes what is recorded here.
+                nullable: true
+                type: string
+              resources:
+                description: 'A network: the ids of its resources, by resource name.'
+                items:
+                  description: A NetBird id, by the name the CR gives it.
+                  properties:
+                    id:
+                      type: string
+                    name:
+                      type: string
+                  required:
+                  - id
+                  - name
+                  type: object
+                type: array
+              routers:
+                description: |-
+                  A network: the ids of its routers, by router name (`router-<index>`
+                  when unnamed).
+                items:
+                  description: A NetBird id, by the name the CR gives it.
+                  properties:
+                    id:
+                      type: string
+                    name:
+                      type: string
+                  required:
+                  - id
+                  - name
+                  type: object
+                type: array
+              token:
+                description: 'An instance: the operator''s token in use.'
+                nullable: true
+                properties:
+                  expiresAt:
+                    description: RFC 3339.
+                    type: string
+                  id:
+                    description: Its NetBird id.
+                    type: string
+                required:
+                - expiresAt
+                - id
+                type: object
+              version:
+                description: 'An instance: the NetBird version it answered with.'
+                nullable: true
+                type: string
+            type: object
+        required:
+        - spec
+        title: NetbirdIdentityProvider
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

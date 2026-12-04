@@ -10,19 +10,40 @@ versions: [v1alpha1]
 kinds:
   - netbirdinstances
   - netbirdlocalinstances
-  - netbirdobjects
+  - netbirdnamespacepolicies
+  - netbirdaccountsettings
+  - netbirdidentityproviders
+  - netbirdgroups
+  - netbirdsetupkeys
+  - netbirdpolicies
+  - netbirdroutes
+  - netbirdnameservergroups
+  - netbirdnetworks
 # The namespaced kinds: what a team may manage (rbac.namespacedExample),
 # and the watch Role's (watch.namespace).
 namespacedKinds:
   - netbirdlocalinstances
-  - netbirdobjects
-# Kinds the admission webhook checks: none until the operator serves
-# `/validate` (a namespace allow-list).
-admitted: []
+  - netbirdsetupkeys
+  - netbirdpolicies
+  - netbirdroutes
+  - netbirdnameservergroups
+  - netbirdnetworks
+# Sent to `/validate`: each kind's spec rules (the reconcilers' own), the
+# NetbirdNamespacePolicy allow-list of the namespaced kinds (kinds, then
+# groups, D7), a setup key's Vault targets, one NetbirdAccountSettings per
+# instance.
+admitted:
+  - netbirdaccountsettings
+  - netbirdidentityproviders
+  - netbirdsetupkeys
+  - netbirdpolicies
+  - netbirdroutes
+  - netbirdnameservergroups
+  - netbirdnetworks
 # The operator's own environment variables.
 env: []
 egress:
-  - comment: Netbird instances.
+  - comment: NetBird instances (management API).
     rules: {{ toJson .Values.networkPolicy.egress.netbird }}
 # Alerts on the operator's own metrics, appended to the kit's.
 alerts: []

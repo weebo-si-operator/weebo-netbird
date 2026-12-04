@@ -12,6 +12,7 @@ schemars = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 weebo-kit-api = { workspace = true }
+domain = { workspace = true }
 
 [package.metadata.cargo-machete]
 # kube's CustomResource derive expands to `::k8s_openapi::…` paths: used,

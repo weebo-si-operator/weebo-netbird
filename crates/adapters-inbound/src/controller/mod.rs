@@ -8,7 +8,10 @@ use std::time::Instant;
 
 use api::Status;
 use api::status::Condition;
-use application::ports::{BoundInstance, GatewayFactory, InstanceDirectory};
+use application::ports::{
+    BoundInstance, ClusterReader, GatewayFactory, InstanceDirectory, Policies, SecretStoreFactory,
+    SecretValues,
+};
 use application::use_cases::Outcome;
 use domain::Failure;
 use domain::error::ReasonCode;
@@ -35,8 +38,9 @@ pub use weebo_kit_runtime::Shutdown;
 pub use weebo_kit_runtime::controller::{controller, drive};
 
 pub mod instance;
+pub mod kinds;
 pub mod local_instance;
-pub mod object;
+pub mod namespace_policy;
 
 /// Field manager of the status patches, meter and Event reporter name.
 pub const FIELD_MANAGER: &str = "weebo-netbird-operator";
@@ -49,6 +53,14 @@ pub const METRIC_PREFIX: &str = "weebo_netbird";
 pub struct Ctx {
     pub client: Client,
     pub gateways: Arc<dyn GatewayFactory>,
+    /// The other CRs and Secrets the reconciles read.
+    pub cluster: Arc<dyn ClusterReader>,
+    /// The `NetbirdNamespacePolicy` rules (D7).
+    pub policies: Arc<Policies>,
+    /// The secret stores of each instance (setup key targets).
+    pub stores: Arc<dyn SecretStoreFactory>,
+    /// What those stores hold (D27).
+    pub values: Arc<dyn SecretValues>,
     /// Which instance a CR lives on (the kit's `Instances`, on the watch
     /// scope).
     pub instances: Arc<dyn InstanceDirectory>,
@@ -73,28 +85,77 @@ pub struct Ctx {
 /// stores (no `NetbirdInstance` without cluster-scoped kinds). Spawned
 /// before the lease is campaigned for: a standby keeps them warm.
 pub fn spawn_watches(client: &Client, scope: &WatchScope, health: &Arc<Health>) -> SharedWatches {
-    let mut watches = SharedWatches::default();
+    let mut w = SharedWatches::default();
+    let (c, s, h) = (client, scope, health);
     if scope.cluster_kinds() {
-        watches.spawn(
-            scope.api::<api::Instance>(client.clone()),
-            scope,
-            health,
+        w.spawn(
+            s.api::<api::Instance>(c.clone()),
+            s,
+            h,
             "NetbirdInstance watch",
         );
+        w.spawn(
+            s.api::<api::NetbirdNamespacePolicy>(c.clone()),
+            s,
+            h,
+            "NetbirdNamespacePolicy watch",
+        );
+        w.spawn(
+            s.api::<api::NetbirdGroup>(c.clone()),
+            s,
+            h,
+            "NetbirdGroup watch",
+        );
+        w.spawn(
+            s.api::<api::NetbirdAccountSettings>(c.clone()),
+            s,
+            h,
+            "NetbirdAccountSettings watch",
+        );
+        w.spawn(
+            s.api::<api::NetbirdIdentityProvider>(c.clone()),
+            s,
+            h,
+            "NetbirdIdentityProvider watch",
+        );
     }
-    watches.spawn(
-        scope.api::<api::LocalInstance>(client.clone()),
-        scope,
-        health,
+    w.spawn(
+        s.api::<api::LocalInstance>(c.clone()),
+        s,
+        h,
         "NetbirdLocalInstance watch",
     );
-    watches.spawn(
-        scope.api::<api::Object>(client.clone()),
-        scope,
-        health,
-        "NetbirdObject watch",
+    w.spawn(
+        s.api::<api::NetbirdSetupKey>(c.clone()),
+        s,
+        h,
+        "NetbirdSetupKey watch",
     );
-    watches
+    w.spawn(
+        s.api::<api::NetbirdPolicy>(c.clone()),
+        s,
+        h,
+        "NetbirdPolicy watch",
+    );
+    w.spawn(
+        s.api::<api::NetbirdRoute>(c.clone()),
+        s,
+        h,
+        "NetbirdRoute watch",
+    );
+    w.spawn(
+        s.api::<api::NetbirdNameserverGroup>(c.clone()),
+        s,
+        h,
+        "NetbirdNameserverGroup watch",
+    );
+    w.spawn(
+        s.api::<api::NetbirdNetwork>(c.clone()),
+        s,
+        h,
+        "NetbirdNetwork watch",
+    );
+    w
 }
 
 /// What stopped a reconcile before (or instead of) its status.
@@ -182,22 +243,33 @@ pub trait HasStatus {
     }
 }
 
-impl HasStatus for api::Instance {
-    fn status(&self) -> Option<&Status> {
-        self.status.as_ref()
-    }
+macro_rules! has_status {
+    ($($kind:ty),+ $(,)?) => {$(
+        impl HasStatus for $kind {
+            fn status(&self) -> Option<&Status> {
+                self.status.as_ref()
+            }
+        }
+    )+};
 }
+has_status!(
+    api::Instance,
+    api::LocalInstance,
+    api::NetbirdNamespacePolicy,
+    api::NetbirdGroup,
+    api::NetbirdAccountSettings,
+    api::NetbirdIdentityProvider,
+    api::NetbirdSetupKey,
+    api::NetbirdPolicy,
+    api::NetbirdRoute,
+    api::NetbirdNameserverGroup,
+    api::NetbirdNetwork,
+);
 
-impl HasStatus for api::LocalInstance {
-    fn status(&self) -> Option<&Status> {
-        self.status.as_ref()
-    }
-}
-
-impl HasStatus for api::Object {
-    fn status(&self) -> Option<&Status> {
-        self.status.as_ref()
-    }
+/// `netbird.weebo.io/import-pending`: the importer is binding the CR to
+/// an existing remote object; it isn't reconciled until it is done.
+pub fn import_pending<K: Resource<DynamicType = ()>>(obj: &K) -> bool {
+    api::ANNOTATIONS.import_pending(obj.meta())
 }
 
 /// Publishes `outcome` on `obj` (read fresh from the API server: its
@@ -220,7 +292,7 @@ where
         .status()
         .map(|s| s.conditions.as_slice())
         .unwrap_or_default();
-    let mut fields = serde_json::Map::new();
+    let mut fields = outcome.status.clone();
     if let Some(id) = &outcome.remote_id {
         fields.insert("remoteId".into(), id.clone().into());
     }
@@ -228,6 +300,7 @@ where
         let instance = serde_json::to_value(instance).map_err(kube::Error::SerdeError)?;
         fields.insert("instance".into(), instance);
     }
+    let created = outcome.write == Some(domain::RemoteWrite::Created) && obj.remote_id().is_none();
     weebo_kit_runtime::status::publish(
         api,
         recorder,
@@ -236,20 +309,28 @@ where
         previous,
         StatusUpdate {
             ready: &outcome.ready,
-            advisories: &[],
+            advisories: &outcome.advisories,
             fields,
         },
     )
     .await?;
-    if let Some(id) = &outcome.remote_id
-        && obj.remote_id().is_none()
-    {
+    if let Some(id) = outcome.remote_id.as_ref().filter(|_| created) {
         events::announce_change(
             recorder,
             &obj.object_ref(&()),
             ReasonCode::Created,
             events::RECONCILE,
-            &format!("created in Netbird as {id}"),
+            &format!("created in NetBird as {id}"),
+        )
+        .await;
+    }
+    for (reason, note) in &outcome.events {
+        events::announce_change(
+            recorder,
+            &obj.object_ref(&()),
+            *reason,
+            events::RECONCILE,
+            note,
         )
         .await;
     }
@@ -298,14 +379,14 @@ mod tests {
 
     #[test]
     fn errors_map_to_a_reason_and_an_action() {
-        let unreachable = || Error::Cleanup(Failure::new(ReasonCode::InstanceUnreachable, "x"));
+        let unreachable = || Error::Cleanup(Failure::new(ReasonCode::NetbirdUnavailable, "x"));
         assert_eq!(
             unreachable().reason(),
-            (ReasonCode::InstanceUnreachable, events::CLEANUP)
+            (ReasonCode::NetbirdUnavailable, events::CLEANUP)
         );
         assert_eq!(
             Error::Finalizer(Box::new(Finalizer::CleanupFailed(unreachable()))).reason(),
-            (ReasonCode::InstanceUnreachable, events::CLEANUP)
+            (ReasonCode::NetbirdUnavailable, events::CLEANUP)
         );
         assert_eq!(
             Error::Finalizer(Box::new(Finalizer::UnnamedObject)).reason(),

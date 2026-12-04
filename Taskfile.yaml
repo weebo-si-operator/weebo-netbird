@@ -16,6 +16,7 @@ includes:
     checksum: 9ea3cadd84ffd6a9fac6e8d8d328f186b55b2a28890292d9b173d1496e14908f
     vars:
       CONTAINERFILES: Containerfile Containerfile.static
+      NPM_DIR: docs
   helm:
     taskfile: https://raw.githubusercontent.com/weebo-si-operator/weebo-operator-kit/v0.35.0/tasks/helm.yaml
     checksum: c380bc9422c6ccb8ee79be961095605baecd888db59659e603f69baa277c7b20
@@ -49,7 +50,7 @@ tasks:
         vars: { DOCTOR_TOOLS: "helm hadolint cargo-llvm-cov" }
 
   recu:
-    desc: "Regenerate every committed artifact: the CRDs (crdgen) and their copies in the chart"
+    desc: "Regenerate every committed artifact: the CRDs (crdgen), their copies in the chart, and the docs site's CRD and operator reference pages"
     cmds:
       # crdgen writes the kinds it knows: a removed kind's CRD would stay.
       - find deploy/crd -maxdepth 1 -name '*.yaml' -delete 2>/dev/null || true
@@ -57,6 +58,32 @@ tasks:
       # The chart ships the CRDs as templates (Helm never upgrades crds/),
       # under `crds.install` + `helm.sh/resource-policy: keep`.
       - task: helm:crds
+      # CRD reference pages + form schemas of the docs site, and its
+      # operator reference pages (docs/crd-docs.config.mjs).
+      - task: docs:deps
+      - mise exec -- npm run gen:crds --prefix docs --silent
+
+  docs:deps:
+    desc: "Install the docs site's npm dependencies (from the lockfile) when missing"
+    status:
+      - test -d docs/node_modules
+    cmds:
+      - mise exec -- npm ci --prefix docs --no-fund
+
+  docs:
+    desc: "Run the Fumadocs documentation site in dev mode (http://localhost:3000)"
+    deps: [docs:deps]
+    dir: docs
+    cmds:
+      - mise exec -- npm run dev
+
+  docs:build:
+    desc: "Production build + lint of the documentation site"
+    deps: [docs:deps]
+    dir: docs
+    cmds:
+      - mise exec -- npm run lint
+      - mise exec -- npm run build
 
   lint:
     desc: "cargo fmt --check + clippy -D warnings, actionlint on CI, hadolint on the Containerfiles"
@@ -80,6 +107,11 @@ tasks:
     cmds:
       - mise exec -- cargo test --workspace --tests --no-fail-fast
 
+  test:live-netbird:
+    desc: "The gateway against a real NetBird: starts netbird-server with podman, bootstraps it, runs the ignored live tests, removes it"
+    cmds:
+      - mise exec -- ./scripts/live-netbird.sh
+
   test:all:
     desc: "Every test suite: unit/contract + integration"
     cmds:
@@ -92,7 +124,7 @@ tasks:
       - task: rust:coverage
 
   audit:
-    desc: "Check dependencies and the Containerfiles for CVE (cargo-deny + trivy)"
+    desc: "Check dependencies and the Containerfiles for CVE (cargo-deny + trivy, npm audit on the docs site)"
     cmds:
       - task: rust:audit
       - task: repo:audit

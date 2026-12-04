@@ -1,8 +1,109 @@
 {
   "kinds": {
-    "NetbirdInstance": {
+    "NetbirdAccountSettings": {
       "produces": [],
       "references": [
+        {
+          "path": "spec.instanceRef",
+          "to": [
+            {
+              "group": "netbird.weebo.io",
+              "kind": "NetbirdInstance"
+            },
+            {
+              "group": "netbird.weebo.io",
+              "kind": "NetbirdLocalInstance"
+            }
+          ]
+        }
+      ]
+    },
+    "NetbirdGroup": {
+      "produces": [],
+      "references": [
+        {
+          "path": "spec.instanceRef",
+          "to": [
+            {
+              "group": "netbird.weebo.io",
+              "kind": "NetbirdInstance"
+            },
+            {
+              "group": "netbird.weebo.io",
+              "kind": "NetbirdLocalInstance"
+            }
+          ]
+        }
+      ]
+    },
+    "NetbirdIdentityProvider": {
+      "produces": [],
+      "references": [
+        {
+          "path": "spec.clientIdSecretRef",
+          "to": [
+            {
+              "group": "",
+              "kind": "Secret"
+            }
+          ]
+        },
+        {
+          "path": "spec.clientSecretRef",
+          "to": [
+            {
+              "group": "",
+              "kind": "Secret"
+            }
+          ]
+        },
+        {
+          "path": "spec.instanceRef",
+          "to": [
+            {
+              "group": "netbird.weebo.io",
+              "kind": "NetbirdInstance"
+            },
+            {
+              "group": "netbird.weebo.io",
+              "kind": "NetbirdLocalInstance"
+            }
+          ]
+        }
+      ]
+    },
+    "NetbirdInstance": {
+      "produces": [
+        {
+          "each": "spec.secretStore.vault.address",
+          "kind": {
+            "group": "schematic.weebo.io",
+            "kind": "VaultServer"
+          },
+          "name": [
+            "."
+          ]
+        }
+      ],
+      "references": [
+        {
+          "path": "spec.secretStore.vault.caSecretRef",
+          "to": [
+            {
+              "group": "",
+              "kind": "Secret"
+            }
+          ]
+        },
+        {
+          "path": "spec.tls.caSecretRef",
+          "to": [
+            {
+              "group": "",
+              "kind": "Secret"
+            }
+          ]
+        },
         {
           "path": "spec.tokenSecretRef",
           "to": [
@@ -18,7 +119,16 @@
       "produces": [],
       "references": [
         {
-          "path": "spec.tokenSecretRef",
+          "path": "spec.external.tokenSecretRef",
+          "to": [
+            {
+              "group": "",
+              "kind": "Secret"
+            }
+          ]
+        },
+        {
+          "path": "spec.tls.caSecretRef",
           "to": [
             {
               "group": "",
@@ -28,8 +138,100 @@
         }
       ]
     },
-    "NetbirdObject": {
+    "NetbirdNameserverGroup": {
       "produces": [],
+      "references": [
+        {
+          "path": "spec.instanceRef",
+          "to": [
+            {
+              "group": "netbird.weebo.io",
+              "kind": "NetbirdInstance"
+            },
+            {
+              "group": "netbird.weebo.io",
+              "kind": "NetbirdLocalInstance"
+            }
+          ]
+        }
+      ]
+    },
+    "NetbirdNamespacePolicy": {
+      "produces": [],
+      "references": []
+    },
+    "NetbirdNetwork": {
+      "produces": [],
+      "references": [
+        {
+          "path": "spec.instanceRef",
+          "to": [
+            {
+              "group": "netbird.weebo.io",
+              "kind": "NetbirdInstance"
+            },
+            {
+              "group": "netbird.weebo.io",
+              "kind": "NetbirdLocalInstance"
+            }
+          ]
+        }
+      ]
+    },
+    "NetbirdPolicy": {
+      "produces": [],
+      "references": [
+        {
+          "path": "spec.instanceRef",
+          "to": [
+            {
+              "group": "netbird.weebo.io",
+              "kind": "NetbirdInstance"
+            },
+            {
+              "group": "netbird.weebo.io",
+              "kind": "NetbirdLocalInstance"
+            }
+          ]
+        }
+      ]
+    },
+    "NetbirdRoute": {
+      "produces": [],
+      "references": [
+        {
+          "path": "spec.instanceRef",
+          "to": [
+            {
+              "group": "netbird.weebo.io",
+              "kind": "NetbirdInstance"
+            },
+            {
+              "group": "netbird.weebo.io",
+              "kind": "NetbirdLocalInstance"
+            }
+          ]
+        }
+      ]
+    },
+    "NetbirdSetupKey": {
+      "produces": [
+        {
+          "each": "spec.secretTargets[]",
+          "kind": {
+            "group": "",
+            "kind": "Secret"
+          },
+          "name": [
+            "name"
+          ],
+          "namespace": "namespace",
+          "unless": {
+            "equals": "vault",
+            "path": "backend"
+          }
+        }
+      ],
       "references": [
         {
           "path": "spec.instanceRef",

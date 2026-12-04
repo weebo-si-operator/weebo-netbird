@@ -1,0 +1,352 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: netbirdroutes.netbird.weebo.io
+spec:
+  group: netbird.weebo.io
+  names:
+    kind: NetbirdRoute
+    plural: netbirdroutes
+    singular: netbirdroute
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.network
+      name: Network
+      type: string
+    - jsonPath: .status.instance.name
+      name: Instance
+      type: string
+    - jsonPath: .status.conditions[?(@.type=='Ready')].status
+      name: Ready
+      type: string
+    - jsonPath: .status.conditions[?(@.type=='Ready')].reason
+      name: Reason
+      type: string
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: Auto-generated derived type for NetbirdRouteSpec via `CustomResource`
+        properties:
+          spec:
+            description: |-
+              A NetBird network route (`/api/routes`): a CIDR (exit nodes included,
+              `0.0.0.0/0`) or a list of domains, served by a peer or the peers of
+              some groups, to the peers of `groups`.
+            properties:
+              accessControlGroups:
+                description: Restricts the route to these groups' peers (route ACL).
+                items:
+                  description: |-
+                    A NetBird group: a `NetbirdGroup` of this operator (`name`), or a group
+                    NetBird already has and nobody declares (`external`, its NetBird name:
+                    the groups JWT propagation creates). An external group is read only,
+                    resolved to its id on every reconcile.
+                  properties:
+                    external:
+                      description: The name of a group in NetBird no `NetbirdGroup` declares.
+                      maxLength: 253
+                      minLength: 1
+                      nullable: true
+                      type: string
+                    name:
+                      description: '`metadata.name` of a `NetbirdGroup` (cluster-scoped).'
+                      maxLength: 253
+                      minLength: 1
+                      nullable: true
+                      type: string
+                  type: object
+                  x-kubernetes-validations:
+                  - message: a group reference names a NetbirdGroup (name) or a NetBird group (external), exactly one
+                    rule: has(self.name) != has(self.external)
+                type: array
+              deletionPolicy:
+                default: Delete
+                description: What happens to the NetBird object when its CR is deleted.
+                enum:
+                - Delete
+                - Orphan
+                type: string
+              description:
+                default: ''
+                type: string
+              domains:
+                description: The routed domains.
+                items:
+                  type: string
+                type: array
+              enabled:
+                default: true
+                type: boolean
+              groups:
+                description: The groups whose peers get the route.
+                items:
+                  description: |-
+                    A NetBird group: a `NetbirdGroup` of this operator (`name`), or a group
+                    NetBird already has and nobody declares (`external`, its NetBird name:
+                    the groups JWT propagation creates). An external group is read only,
+                    resolved to its id on every reconcile.
+                  properties:
+                    external:
+                      description: The name of a group in NetBird no `NetbirdGroup` declares.
+                      maxLength: 253
+                      minLength: 1
+                      nullable: true
+                      type: string
+                    name:
+                      description: '`metadata.name` of a `NetbirdGroup` (cluster-scoped).'
+                      maxLength: 253
+                      minLength: 1
+                      nullable: true
+                      type: string
+                  type: object
+                  x-kubernetes-validations:
+                  - message: a group reference names a NetbirdGroup (name) or a NetBird group (external), exactly one
+                    rule: has(self.name) != has(self.external)
+                minItems: 1
+                type: array
+              instanceRef:
+                description: |-
+                  The instance this object lives on. Without `kind`, the instance is
+                  found by name: a cluster-wide operator looks for a cluster-scoped
+                  instance first, then for a local instance in this object's namespace;
+                  an operator limited to one namespace only uses local instances of the
+                  object's namespace.
+                nullable: true
+                properties:
+                  kind:
+                    description: The kind of instance a reference designates.
+                    enum:
+                    - Instance
+                    - LocalInstance
+                    nullable: true
+                    type: string
+                  name:
+                    description: '`metadata.name` of the instance.'
+                    type: string
+                  namespace:
+                    description: |-
+                      Namespace of a `LocalInstance`. Defaults to this object's own;
+                      required on a cluster-scoped object. Another namespace's local
+                      instance must share itself with this one (its `sharedWith`).
+                    nullable: true
+                    type: string
+                required:
+                - name
+                type: object
+                x-kubernetes-validations:
+                - message: namespace only applies to kind LocalInstance
+                  rule: '!has(self.namespace) || !has(self.kind) || self.kind == ''LocalInstance'''
+              keepRoute:
+                default: false
+                description: 'Domains: keep the resolved IPs routed after the domain changes.'
+                type: boolean
+              masquerade:
+                default: true
+                description: The routing peers masquerade the traffic.
+                type: boolean
+              metric:
+                default: 9999
+                description: Lower wins between routes of the same network.
+                format: uint16
+                maximum: 9999.0
+                minimum: 1.0
+                type: integer
+              network:
+                description: The routed CIDR, IPv4 or IPv6.
+                nullable: true
+                type: string
+              networkId:
+                description: |-
+                  NetBird's HA identifier: routes sharing it are one route served by
+                  several peers (not a `NetbirdNetwork`). Default: `metadata.name`.
+                maxLength: 40
+                minLength: 1
+                nullable: true
+                type: string
+              peer:
+                description: The routing peer, by its NetBird name (must be unique).
+                nullable: true
+                type: string
+              peerGroups:
+                description: The groups whose peers route.
+                items:
+                  description: |-
+                    A NetBird group: a `NetbirdGroup` of this operator (`name`), or a group
+                    NetBird already has and nobody declares (`external`, its NetBird name:
+                    the groups JWT propagation creates). An external group is read only,
+                    resolved to its id on every reconcile.
+                  properties:
+                    external:
+                      description: The name of a group in NetBird no `NetbirdGroup` declares.
+                      maxLength: 253
+                      minLength: 1
+                      nullable: true
+                      type: string
+                    name:
+                      description: '`metadata.name` of a `NetbirdGroup` (cluster-scoped).'
+                      maxLength: 253
+                      minLength: 1
+                      nullable: true
+                      type: string
+                  type: object
+                  x-kubernetes-validations:
+                  - message: a group reference names a NetbirdGroup (name) or a NetBird group (external), exactly one
+                    rule: has(self.name) != has(self.external)
+                type: array
+              skipAutoApply:
+                default: false
+                description: |-
+                  The route is not applied on its own on clients (exit nodes picked
+                  by hand).
+                type: boolean
+            required:
+            - groups
+            type: object
+            x-kubernetes-validations:
+            - message: a route takes a network or domains, exactly one
+              rule: has(self.network) != (has(self.domains) && size(self.domains) > 0)
+            - message: a route takes a peer or peerGroups, exactly one
+              rule: has(self.peer) != (has(self.peerGroups) && size(self.peerGroups) > 0)
+          status:
+            nullable: true
+            properties:
+              clientSecretHash:
+                description: |-
+                  An identity provider: SHA-256 of the client secret last sent
+                  (NetBird never returns it).
+                nullable: true
+                type: string
+              conditions:
+                default: []
+                description: '`Ready`, carrying one of the operator''s reason codes.'
+                items:
+                  properties:
+                    lastTransitionTime:
+                      description: Time is a wrapper around time.Time which supports correct marshaling to YAML and JSON.  Wrappers are provided for many of the factory methods that the time package offers.
+                      format: date-time
+                      nullable: true
+                      type: string
+                    message:
+                      type: string
+                    observedGeneration:
+                      format: int64
+                      nullable: true
+                      type: integer
+                    reason:
+                      description: One of the operator's reason codes — never a hand-written string.
+                      type: string
+                    status:
+                      description: '`"True"`, `"False"`, or `"Unknown"`.'
+                      type: string
+                    type:
+                      type: string
+                  required:
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+              instance:
+                description: The instance this object was resolved to and stays bound to.
+                nullable: true
+                properties:
+                  kind:
+                    description: '`Instance` or `LocalInstance`.'
+                    enum:
+                    - Instance
+                    - LocalInstance
+                    type: string
+                  name:
+                    type: string
+                  namespace:
+                    description: The local instance's namespace; absent for a cluster-scoped one.
+                    nullable: true
+                    type: string
+                required:
+                - kind
+                - name
+                type: object
+              keyExpiresIn:
+                description: |-
+                  A setup key: the `expiresIn` it was created with (NetBird keeps
+                  only the expiry date).
+                format: uint64
+                minimum: 0.0
+                nullable: true
+                type: integer
+              lastRotation:
+                description: The `rotate-secret` nonce the emitted secret was last rotated for.
+                nullable: true
+                type: string
+              observedGeneration:
+                description: The `metadata.generation` the last successful reconcile applied.
+                format: int64
+                nullable: true
+                type: integer
+              remoteId:
+                description: |-
+                  Identifier of the remote object, as NetBird returned it. Its
+                  presence means this CR created (or was imported onto) that object:
+                  it is read by this id, never looked up by name, and the finalizer
+                  only deletes what is recorded here.
+                nullable: true
+                type: string
+              resources:
+                description: 'A network: the ids of its resources, by resource name.'
+                items:
+                  description: A NetBird id, by the name the CR gives it.
+                  properties:
+                    id:
+                      type: string
+                    name:
+                      type: string
+                  required:
+                  - id
+                  - name
+                  type: object
+                type: array
+              routers:
+                description: |-
+                  A network: the ids of its routers, by router name (`router-<index>`
+                  when unnamed).
+                items:
+                  description: A NetBird id, by the name the CR gives it.
+                  properties:
+                    id:
+                      type: string
+                    name:
+                      type: string
+                  required:
+                  - id
+                  - name
+                  type: object
+                type: array
+              token:
+                description: 'An instance: the operator''s token in use.'
+                nullable: true
+                properties:
+                  expiresAt:
+                    description: RFC 3339.
+                    type: string
+                  id:
+                    description: Its NetBird id.
+                    type: string
+                required:
+                - expiresAt
+                - id
+                type: object
+              version:
+                description: 'An instance: the NetBird version it answered with.'
+                nullable: true
+                type: string
+            type: object
+        required:
+        - spec
+        title: NetbirdRoute
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

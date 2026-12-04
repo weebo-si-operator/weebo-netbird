@@ -17,12 +17,12 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use adapters_inbound::controller::{self, Ctx, Shutdown};
+use adapters_inbound::controller::{self, Ctx, Shutdown, kinds};
 use adapters_outbound::OperatorInstances;
-use api::local_instance::{LocalInstanceSpec, LocalSecretKeyRef};
-use api::object::{InstanceRef, ObjectSpec};
+use api::common::InstanceRef;
 use api::status::BoundInstance;
-use api::{Instance, LocalInstance, Object};
+use api::{Instance, LocalInstance, NetbirdSetupKey as Object};
+use application::test_support::{FakeCluster, FakeStores};
 use k8s_openapi::api::core::v1::Namespace;
 use k8s_openapi::api::rbac::v1::{
     ClusterRole, ClusterRoleBinding, PolicyRule, Role, RoleBinding, RoleRef, Subject,
@@ -42,8 +42,21 @@ const POLL: Duration = Duration::from_millis(200);
 const GROUP: &str = "netbird.weebo.io";
 const OPERATOR_NS: &str = "operator";
 const OPERATOR_SA: &str = "operator";
-const CLUSTER_KINDS: &[&str] = &["netbirdinstances"];
-const NAMESPACED_KINDS: &[&str] = &["netbirdlocalinstances", "netbirdobjects"];
+const CLUSTER_KINDS: &[&str] = &[
+    "netbirdinstances",
+    "netbirdnamespacepolicies",
+    "netbirdgroups",
+    "netbirdaccountsettings",
+    "netbirdidentityproviders",
+];
+const NAMESPACED_KINDS: &[&str] = &[
+    "netbirdlocalinstances",
+    "netbirdsetupkeys",
+    "netbirdpolicies",
+    "netbirdroutes",
+    "netbirdnameservergroups",
+    "netbirdnetworks",
+];
 
 fn kind_rules(kinds: &[&str]) -> Vec<PolicyRule> {
     let rule = |suffix: &str, verbs: &[&str]| PolicyRule {
@@ -180,29 +193,33 @@ fn labelled<K: kube::Resource>(mut object: K, labels: &[(&str, &str)]) -> K {
     object
 }
 
+/// A `NetbirdSetupKey`: the simplest namespaced kind.
 fn object(name: &str, instance_ref: InstanceRef) -> Object {
-    Object::new(
-        name,
-        ObjectSpec {
-            instance_ref: Some(instance_ref),
-            name: None,
-            description: None,
-        },
-    )
+    let mut key: Object = serde_json::from_value(serde_json::json!({
+        "apiVersion": "netbird.weebo.io/v1alpha1", "kind": "NetbirdSetupKey",
+        "metadata": {"name": name}, "spec": {},
+    }))
+    .unwrap();
+    key.spec.instance_ref = Some(instance_ref);
+    key
 }
 
 fn local_instance(name: &str) -> LocalInstance {
-    LocalInstance::new(
-        name,
-        LocalInstanceSpec {
-            url: "https://remote.example".into(),
-            token_secret_ref: LocalSecretKeyRef {
-                name: "token".into(),
-                key: "token".into(),
-            },
-            shared_with: None,
-        },
-    )
+    serde_json::from_value(serde_json::json!({
+        "apiVersion": "netbird.weebo.io/v1alpha1", "kind": "NetbirdLocalInstance",
+        "metadata": {"name": name},
+        "spec": {"external": {"url": "https://remote.example", "tokenSecretRef": {"name": "token", "key": "token"}}},
+    }))
+    .unwrap()
+}
+
+fn instance(name: &str) -> Instance {
+    serde_json::from_value(serde_json::json!({
+        "apiVersion": "netbird.weebo.io/v1alpha1", "kind": "NetbirdInstance",
+        "metadata": {"name": name},
+        "spec": {"url": "https://remote.example", "tokenSecretRef": {"name": "token", "namespace": OPERATOR_NS, "key": "token"}},
+    }))
+    .unwrap()
 }
 
 /// The operator's context, as `operator::main` builds it for `scope`, on
@@ -222,9 +239,15 @@ fn ctx(operator: &Client, scope: WatchScope) -> (Arc<Ctx>, Arc<Health>) {
                 watches.get::<LocalInstance>().map(SharedWatch::store),
             ),
     );
+    let cluster = Arc::new(FakeCluster::default());
+    let stores = Arc::new(FakeStores::default());
     let ctx = Arc::new(Ctx {
         client: operator.clone(),
         gateways: Arc::new(StaticGatewayFactory::new(Arc::new(FakeGateway::default()))),
+        cluster: cluster.clone(),
+        policies: cluster,
+        stores: stores.clone(),
+        values: stores,
         instances,
         recorder: Recorder::new(
             operator.clone(),
@@ -282,7 +305,7 @@ async fn a_namespaced_scope_runs_on_namespaced_rbac_and_sees_only_its_objects() 
         })
         .unwrap();
     let (ctx, health) = ctx(&operator, scope);
-    tokio::spawn(controller::object::run(operator.clone(), ctx));
+    tokio::spawn(kinds::run::<Object>(operator.clone(), ctx));
 
     let pp = PostParams::default();
     let shard_a = [("shard", "a")];
@@ -291,23 +314,7 @@ async fn a_namespaced_scope_runs_on_namespaced_rbac_and_sees_only_its_objects() 
         .await
         .unwrap();
     Api::<Instance>::all(admin.clone())
-        .create(
-            &pp,
-            &labelled(
-                Instance::new(
-                    "main",
-                    api::instance::InstanceSpec {
-                        url: "https://remote.example".into(),
-                        token_secret_ref: api::instance::SecretKeyRef {
-                            name: "token".into(),
-                            namespace: OPERATOR_NS.into(),
-                            key: "token".into(),
-                        },
-                    },
-                ),
-                &shard_a,
-            ),
-        )
+        .create(&pp, &labelled(instance("main"), &shard_a))
         .await
         .unwrap();
     let team_a: Api<Object> = Api::namespaced(admin.clone(), "team-a");
@@ -399,7 +406,7 @@ async fn a_full_namespaced_operator_runs_on_one_role_only() {
         operator.clone(),
         ctx.clone(),
     ));
-    tokio::spawn(controller::object::run(operator.clone(), ctx));
+    tokio::spawn(kinds::run::<Object>(operator.clone(), ctx));
 
     let pp = PostParams::default();
     let locals: Api<LocalInstance> = Api::namespaced(admin.clone(), "team-a");

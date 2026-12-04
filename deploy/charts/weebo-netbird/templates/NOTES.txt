@@ -17,8 +17,9 @@
          key: token
      YAML
 
-2. Then declare NetbirdObject resources referencing it
-   (`spec.instanceRef: main`).
+2. Then declare NetbirdGroup, NetbirdSetupKey, NetbirdPolicy, NetbirdRoute,
+   NetbirdNameserverGroup and NetbirdNetwork resources referencing it
+   (`spec.instanceRef: {name: main}`).
 
 Argo CD: paste the health check of the
 {{ include "weebo-operator.fullname" . }}-argocd-health ConfigMap into argocd-cm under

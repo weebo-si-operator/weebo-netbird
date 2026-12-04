@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/domain",
+    "crates/netbird-client",
     "crates/api",
     "crates/application",
     "crates/adapters-outbound",
@@ -25,6 +26,7 @@ application = { path = "crates/application" }
 adapters-outbound = { path = "crates/adapters-outbound" }
 adapters-inbound = { path = "crates/adapters-inbound" }
 testkit = { path = "crates/testkit" }
+netbird-client = { path = "crates/netbird-client" }
 
 # Shared operator kit. To iterate on it locally, temporarily swap the
 # `git`/`tag` pair for `path = "../weebo-operator-kit/crates/<crate>"` —
@@ -55,6 +57,9 @@ anyhow = "1"
 clap = { version = "4", features = ["derive", "env"] }
 async-trait = "0.1"
 uuid = { version = "1", features = ["v4"] }
+sha2 = "0.10"
+jiff = "0.2"
+futures = "0.3"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"] }
 
 # weebo-good-practice: the kit's own lints, on for every crate

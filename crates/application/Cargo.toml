@@ -9,16 +9,24 @@ publish.workspace = true
 domain = { workspace = true }
 api = { workspace = true }
 weebo-kit-application = { workspace = true }
+weebo-kit-api = { workspace = true }
 async-trait = { workspace = true }
+# The CRs' `metadata` (no client).
+k8s-openapi = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+jiff = { workspace = true }
+sha2 = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
 kube = { workspace = true }
 tokio = { workspace = true }
+weebo-kit-application = { workspace = true, features = ["test-support"] }
 
 [features]
 # Exposes `test_support` (in-memory gateway) to other crates' tests.
-test-support = []
+test-support = ["weebo-kit-application/test-support"]
 
 [lints]
 workspace = true

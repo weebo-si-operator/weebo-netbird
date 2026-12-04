@@ -1,0 +1,369 @@
+//! The namespaced single-object kinds: `NetbirdPolicy` (rules embedded,
+//! D8), `NetbirdRoute`, `NetbirdNameserverGroup`. Each: spec check, the
+//! instance gate, the namespace policy (D7), group references (D4), then
+//! [`sync`].
+
+use api::nameserver_group::NetbirdNameserverGroup;
+use api::policy::{NetbirdPolicy, NetworkResourceRef, RuleAction, RuleProtocol};
+use api::route::NetbirdRoute;
+use domain::Failure;
+use domain::allow_list;
+use domain::error::ReasonCode;
+use domain::model::{
+    Action, Kind, Nameserver, NameserverGroup, Object, Policy, PolicyRule, Protocol, ResourceRef,
+    Route,
+};
+
+use super::admission::{
+    check_nameserver_group, check_policy, check_route, groups_of_policy, groups_of_route,
+};
+use super::{
+    Env, Groups, Outcome, Reconcile, cleanup_one, cluster_failure, enforce, instance_ready,
+    invalid, namespace_of, outcome_of, peer_id, policy_names, recorded_id, sync,
+};
+
+async fn resource(
+    env: &Env<'_>,
+    namespace: &str,
+    r: &NetworkResourceRef,
+) -> Result<ResourceRef, Failure> {
+    let not_ready = |why: String| Failure::new(ReasonCode::ReferenceNotReady, why);
+    let state = env
+        .cluster
+        .network(namespace, &r.network)
+        .await
+        .map_err(cluster_failure)?
+        .ok_or_else(|| not_ready(format!("NetbirdNetwork {:?} not found", r.network)))?;
+    if !state.ready || state.instance.as_ref().is_some_and(|i| i != env.instance) {
+        return Err(not_ready(format!(
+            "NetbirdNetwork {:?} is not Ready on {}",
+            r.network, env.instance
+        )));
+    }
+    state.resources.get(&r.resource).cloned().ok_or_else(|| {
+        not_ready(format!(
+            "NetbirdNetwork {:?} has no resource {:?}",
+            r.network, r.resource
+        ))
+    })
+}
+
+async fn desired_policy(
+    cr: &NetbirdPolicy,
+    env: &Env<'_>,
+    namespace: &str,
+) -> Result<Policy, Failure> {
+    let mut groups = Groups::new(env);
+    let mut rules = Vec::with_capacity(cr.spec.rules.len());
+    for r in &cr.spec.rules {
+        let source_resource = match &r.source_resource {
+            Some(s) => Some(resource(env, namespace, s).await?),
+            None => None,
+        };
+        let destination_resource = match &r.destination_resource {
+            Some(d) => Some(resource(env, namespace, d).await?),
+            None => None,
+        };
+        let mut authorized_groups = std::collections::BTreeMap::new();
+        for a in &r.authorized_groups {
+            authorized_groups.insert(groups.id(&a.group).await?, a.local_users.clone());
+        }
+        rules.push(PolicyRule {
+            name: r.name.clone(),
+            description: r.description.clone(),
+            enabled: r.enabled,
+            action: match r.action {
+                RuleAction::Accept => Action::Accept,
+                RuleAction::Drop => Action::Drop,
+            },
+            bidirectional: r.bidirectional,
+            protocol: match r.protocol {
+                RuleProtocol::All => Protocol::All,
+                RuleProtocol::Tcp => Protocol::Tcp,
+                RuleProtocol::Udp => Protocol::Udp,
+                RuleProtocol::Icmp => Protocol::Icmp,
+                RuleProtocol::NetbirdSsh => Protocol::NetbirdSsh,
+            },
+            ports: r.ports.clone(),
+            port_ranges: r.port_ranges.iter().map(|p| (p.start, p.end)).collect(),
+            sources: groups.ids(&r.sources).await?,
+            destinations: groups.ids(&r.destinations).await?,
+            source_resource,
+            destination_resource,
+            authorized_groups,
+        });
+    }
+    Ok(Policy {
+        name: cr.remote_name(),
+        description: cr.spec.description.clone(),
+        enabled: cr.spec.enabled,
+        rules,
+    })
+}
+
+#[async_trait::async_trait]
+impl Reconcile for NetbirdPolicy {
+    const KIND: &'static str = "NetbirdPolicy";
+
+    fn instance_ref(&self) -> Option<&api::common::InstanceRef> {
+        self.spec.instance_ref.as_ref()
+    }
+
+    async fn reconcile(&self, env: &Env<'_>) -> Outcome {
+        let namespace = namespace_of(&self.metadata);
+        let result = async {
+            check_policy(&self.spec).map_err(invalid)?;
+            instance_ready(env).await?;
+            let groups = policy_names(groups_of_policy(&self.spec));
+            enforce(
+                env.policies,
+                Some(env.instance),
+                namespace,
+                allow_list::Kind::Policy,
+                &groups,
+            )
+            .await?;
+            let desired = desired_policy(self, env, namespace).await?;
+            sync(
+                env.gateway,
+                &Kind::Policy,
+                recorded_id(self.status.as_ref()),
+                &Object::Policy(desired),
+            )
+            .await
+        }
+        .await;
+        outcome_of(&Kind::Policy, &self.remote_name(), result)
+    }
+
+    async fn cleanup(&self, env: &Env<'_>) -> Result<Option<String>, Failure> {
+        cleanup_one(
+            env,
+            &Kind::Policy,
+            self.spec.deletion_policy,
+            recorded_id(self.status.as_ref()),
+        )
+        .await
+    }
+}
+
+#[async_trait::async_trait]
+impl Reconcile for NetbirdRoute {
+    const KIND: &'static str = "NetbirdRoute";
+
+    fn instance_ref(&self) -> Option<&api::common::InstanceRef> {
+        self.spec.instance_ref.as_ref()
+    }
+
+    async fn reconcile(&self, env: &Env<'_>) -> Outcome {
+        let namespace = namespace_of(&self.metadata);
+        let network_id = self.network_id();
+        let result = async {
+            check_route(&self.spec, &network_id).map_err(invalid)?;
+            instance_ready(env).await?;
+            let groups = policy_names(groups_of_route(&self.spec));
+            enforce(
+                env.policies,
+                Some(env.instance),
+                namespace,
+                allow_list::Kind::Route,
+                &groups,
+            )
+            .await?;
+            let s = &self.spec;
+            let mut g = Groups::new(env);
+            let peer = match &s.peer {
+                Some(name) => peer_id(env, name).await?,
+                None => String::new(),
+            };
+            let desired = Route {
+                description: s.description.clone(),
+                network_id: network_id.clone(),
+                enabled: s.enabled,
+                peer,
+                peer_groups: g.ids(&s.peer_groups).await?,
+                network: s.network.clone().unwrap_or_default(),
+                domains: s.domains.clone(),
+                metric: s.metric,
+                masquerade: s.masquerade,
+                groups: g.ids(&s.groups).await?,
+                access_control_groups: g.ids(&s.access_control_groups).await?,
+                keep_route: s.keep_route,
+                skip_auto_apply: s.skip_auto_apply,
+            };
+            sync(
+                env.gateway,
+                &Kind::Route,
+                recorded_id(self.status.as_ref()),
+                &Object::Route(desired),
+            )
+            .await
+        }
+        .await;
+        outcome_of(&Kind::Route, &network_id, result)
+    }
+
+    async fn cleanup(&self, env: &Env<'_>) -> Result<Option<String>, Failure> {
+        cleanup_one(
+            env,
+            &Kind::Route,
+            self.spec.deletion_policy,
+            recorded_id(self.status.as_ref()),
+        )
+        .await
+    }
+}
+
+#[async_trait::async_trait]
+impl Reconcile for NetbirdNameserverGroup {
+    const KIND: &'static str = "NetbirdNameserverGroup";
+
+    fn instance_ref(&self) -> Option<&api::common::InstanceRef> {
+        self.spec.instance_ref.as_ref()
+    }
+
+    async fn reconcile(&self, env: &Env<'_>) -> Outcome {
+        let namespace = namespace_of(&self.metadata);
+        let name = self.remote_name();
+        let result = async {
+            check_nameserver_group(&self.spec).map_err(invalid)?;
+            instance_ready(env).await?;
+            let s = &self.spec;
+            let groups = policy_names(&s.groups);
+            enforce(
+                env.policies,
+                Some(env.instance),
+                namespace,
+                allow_list::Kind::NameserverGroup,
+                &groups,
+            )
+            .await?;
+            let desired = NameserverGroup {
+                name: name.clone(),
+                description: s.description.clone(),
+                nameservers: s
+                    .nameservers
+                    .iter()
+                    .map(|n| Nameserver {
+                        ip: n.ip.clone(),
+                        port: n.port,
+                    })
+                    .collect(),
+                enabled: s.enabled,
+                groups: Groups::new(env).ids(&s.groups).await?,
+                primary: s.primary,
+                domains: s.domains.clone(),
+                search_domains_enabled: s.search_domains_enabled,
+            };
+            sync(
+                env.gateway,
+                &Kind::NameserverGroup,
+                recorded_id(self.status.as_ref()),
+                &Object::NameserverGroup(desired),
+            )
+            .await
+        }
+        .await;
+        outcome_of(&Kind::NameserverGroup, &name, result)
+    }
+
+    async fn cleanup(&self, env: &Env<'_>) -> Result<Option<String>, Failure> {
+        cleanup_one(
+            env,
+            &Kind::NameserverGroup,
+            self.spec.deletion_policy,
+            recorded_id(self.status.as_ref()),
+        )
+        .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::{World, nameserver_group, policy, route};
+    use api::namespace_policy::NamespaceRule;
+
+    #[tokio::test]
+    async fn a_policy_resolves_groups_and_resources() {
+        let world = World::default();
+        world.cluster.add_group("devs", "g-devs");
+        world
+            .cluster
+            .add_network("vpn", "home", &[("nas", "r-nas", "host")]);
+        world.gateway.seed(
+            Kind::Group,
+            Object::Group(domain::model::Group { name: "All".into() }),
+        );
+        let cr = policy(
+            "ssh",
+            serde_json::json!({"rules": [{
+                "name": "ssh", "protocol": "Tcp", "ports": ["22"],
+                "sources": [{"external": "All"}],
+                "destinationResource": {"network": "home", "resource": "nas"}
+            }]}),
+        );
+        let outcome = cr.reconcile(&world.env()).await;
+        assert_eq!(
+            outcome.reason(),
+            ReasonCode::Reconciled,
+            "{:?}",
+            outcome.ready
+        );
+        let Some(Object::Policy(p)) = world.gateway.object(outcome.remote_id.as_deref().unwrap())
+        else {
+            panic!("no policy");
+        };
+        assert_eq!(p.rules[0].sources, ["1"]);
+        assert_eq!(
+            p.rules[0].destination_resource.as_ref().unwrap().id,
+            "r-nas"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_namespace_policy_bounds_kinds_and_groups() {
+        let world = World::default();
+        world.cluster.add_group("exit", "g-exit");
+        world.cluster.add_group("all", "g-all");
+        world.gateway.add_peer("p1", "gw");
+        let rule: NamespaceRule = serde_json::from_value(serde_json::json!({
+            "namespaces": ["vpn"], "allowedKinds": ["NetbirdRoute"], "allowedGroups": ["exit", "all"]
+        }))
+        .unwrap();
+        world.cluster.set_policies(vec![vec![rule]]);
+        let ok = route(
+            "exit",
+            serde_json::json!({
+                "network": "0.0.0.0/0", "peer": "gw", "groups": [{"name": "all"}]
+            }),
+        );
+        let outcome = ok.reconcile(&world.env()).await;
+        assert_eq!(
+            outcome.reason(),
+            ReasonCode::Reconciled,
+            "{:?}",
+            outcome.ready
+        );
+        let other_group = route(
+            "lan",
+            serde_json::json!({
+                "network": "10.0.0.0/8", "peer": "gw", "groups": [{"external": "admins"}]
+            }),
+        );
+        assert_eq!(
+            other_group.reconcile(&world.env()).await.reason(),
+            ReasonCode::GroupNotAllowed
+        );
+        let other_kind = nameserver_group(
+            "dns",
+            serde_json::json!({
+                "nameservers": [{"ip": "1.1.1.1"}], "primary": true, "groups": [{"name": "all"}]
+            }),
+        );
+        assert_eq!(
+            other_kind.reconcile(&world.env()).await.reason(),
+            ReasonCode::NamespaceNotAllowed
+        );
+    }
+}

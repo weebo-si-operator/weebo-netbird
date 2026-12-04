@@ -3,17 +3,20 @@
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
-  name: netbirdobjects.netbird.weebo.io
+  name: netbirdgroups.netbird.weebo.io
   {{- include "weebo-operator.crdMetadata" . | nindent 2 }}
 spec:
   group: netbird.weebo.io
   names:
-    kind: NetbirdObject
-    plural: netbirdobjects
-    singular: netbirdobject
-  scope: Namespaced
+    kind: NetbirdGroup
+    plural: netbirdgroups
+    singular: netbirdgroup
+  scope: Cluster
   versions:
   - additionalPrinterColumns:
+    - jsonPath: .spec.displayName
+      name: Name
+      type: string
     - jsonPath: .status.instance.name
       name: Instance
       type: string
@@ -26,24 +29,34 @@ spec:
     name: v1alpha1
     schema:
       openAPIV3Schema:
-        description: Auto-generated derived type for NetbirdObjectSpec via `CustomResource`
+        description: Auto-generated derived type for NetbirdGroupSpec via `CustomResource`
         properties:
           spec:
             description: |-
-              An object managed on one Netbird instance — the example resource of
-              this operator: replace it with the real kinds. Created (or updated) on
-              every reconcile; deleted when the CR is, unless the CR carries
-              `netbird.weebo.io/force-orphan: "true"`.
+              A NetBird group, the unit every route, policy, setup key and network
+              resource points at. Cluster-scoped: referenced from every namespace
+              (D3). Only its name is owned: its peers come from setup keys and JWT
+              propagation, its resources from networks, and are left as they are.
             properties:
-              description:
-                description: Free-form description, sent as is.
+              deletionPolicy:
+                default: Delete
+                description: '`Delete` (default) removes the group from NetBird with the CR.'
+                enum:
+                - Delete
+                - Orphan
+                type: string
+              displayName:
+                description: |-
+                  The group's name in NetBird. Default: `metadata.name`. NetBird
+                  refuses a second group of the same name at creation; a rename onto
+                  a taken name is refused by the operator.
+                minLength: 1
                 nullable: true
                 type: string
               instanceRef:
                 description: |-
-                  The `NetbirdInstance` or `NetbirdLocalInstance` the object
-                  lives on. Unset: the only `NetbirdInstance`, else the only
-                  `NetbirdLocalInstance` of this namespace.
+                  The `NetbirdInstance` or `NetbirdLocalInstance` the group lives on.
+                  Unset: the only `NetbirdInstance`.
                 nullable: true
                 properties:
                   kind:
@@ -69,17 +82,16 @@ spec:
                 x-kubernetes-validations:
                 - message: namespace only applies to kind LocalInstance
                   rule: '!has(self.namespace) || !has(self.kind) || self.kind == ''LocalInstance'''
-              name:
-                description: |-
-                  Name of the remote object. Defaults to the CR's `metadata.name`.
-                  Changing it creates a new remote object and leaves the old one
-                  behind.
-                nullable: true
-                type: string
             type: object
           status:
             nullable: true
             properties:
+              clientSecretHash:
+                description: |-
+                  An identity provider: SHA-256 of the client secret last sent
+                  (NetBird never returns it).
+                nullable: true
+                type: string
               conditions:
                 default: []
                 description: '`Ready`, carrying one of the operator''s reason codes.'
@@ -112,10 +124,7 @@ spec:
                   type: object
                 type: array
               instance:
-                description: |-
-                  The instance this object was resolved to and stays bound to: a
-                  `spec.instanceRef` by name only never silently moves to another
-                  instance created later under the same name.
+                description: The instance this object was resolved to and stays bound to.
                 nullable: true
                 properties:
                   kind:
@@ -134,6 +143,18 @@ spec:
                 - kind
                 - name
                 type: object
+              keyExpiresIn:
+                description: |-
+                  A setup key: the `expiresIn` it was created with (NetBird keeps
+                  only the expiry date).
+                format: uint64
+                minimum: 0.0
+                nullable: true
+                type: integer
+              lastRotation:
+                description: The `rotate-secret` nonce the emitted secret was last rotated for.
+                nullable: true
+                type: string
               observedGeneration:
                 description: The `metadata.generation` the last successful reconcile applied.
                 format: int64
@@ -141,15 +162,64 @@ spec:
                 type: integer
               remoteId:
                 description: |-
-                  Identifier of the remote object, as Netbird returned it. Its
-                  presence means this CR created (and owns) that object: the
-                  finalizer only deletes what is recorded here.
+                  Identifier of the remote object, as NetBird returned it. Its
+                  presence means this CR created (or was imported onto) that object:
+                  it is read by this id, never looked up by name, and the finalizer
+                  only deletes what is recorded here.
+                nullable: true
+                type: string
+              resources:
+                description: 'A network: the ids of its resources, by resource name.'
+                items:
+                  description: A NetBird id, by the name the CR gives it.
+                  properties:
+                    id:
+                      type: string
+                    name:
+                      type: string
+                  required:
+                  - id
+                  - name
+                  type: object
+                type: array
+              routers:
+                description: |-
+                  A network: the ids of its routers, by router name (`router-<index>`
+                  when unnamed).
+                items:
+                  description: A NetBird id, by the name the CR gives it.
+                  properties:
+                    id:
+                      type: string
+                    name:
+                      type: string
+                  required:
+                  - id
+                  - name
+                  type: object
+                type: array
+              token:
+                description: 'An instance: the operator''s token in use.'
+                nullable: true
+                properties:
+                  expiresAt:
+                    description: RFC 3339.
+                    type: string
+                  id:
+                    description: Its NetBird id.
+                    type: string
+                required:
+                - expiresAt
+                - id
+                type: object
+              version:
+                description: 'An instance: the NetBird version it answered with.'
                 nullable: true
                 type: string
             type: object
         required:
         - spec
-        title: NetbirdObject
+        title: NetbirdGroup
         type: object
     served: true
     storage: true
