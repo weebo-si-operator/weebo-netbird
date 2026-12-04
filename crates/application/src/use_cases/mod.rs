@@ -27,7 +27,7 @@ use serde_json::{Map, Value};
 
 use crate::ports::{
     BoundInstance, ClusterReader, GatewayError, GatewayFactoryError, InstanceError, Named,
-    Policies, RemoteGateway, SecretStoreFactory, SecretValues, instance_reason,
+    Policies, RemoteGateway, SecretStoreFactory, instance_reason,
 };
 
 impl From<GatewayError> for Failure {
@@ -153,7 +153,6 @@ pub struct Env<'a> {
     pub cluster: &'a dyn ClusterReader,
     pub policies: &'a Policies,
     pub stores: &'a dyn SecretStoreFactory,
-    pub values: &'a dyn SecretValues,
     pub instance: &'a BoundInstance,
 }
 

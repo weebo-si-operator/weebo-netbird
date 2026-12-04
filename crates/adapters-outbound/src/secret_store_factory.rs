@@ -1,21 +1,16 @@
 //! Builds the per-instance `RoutingSecretStore` (the kit's) from a
-//! `NetbirdInstance`'s `secretStore`, and reads back what a target holds
-//! (`SecretValues`, D27). Vault logins are cached per instance by the
+//! `NetbirdInstance`'s `secretStore`. Vault logins are cached per instance by the
 //! kit's `VaultLogins`, and only attempted when a target routes to Vault.
 //! A `NetbirdLocalInstance` writes Kubernetes `Secret`s only: the
 //! operator's Vault identity is shared by every namespace.
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use api::Instance;
-use api::common::{SecretStoreBackend, SecretTarget, VaultSecretStoreSpec};
-use application::ports::{
-    BoundInstance, SecretOwner, SecretStore, SecretStoreError, SecretStoreFactory, SecretValues,
-};
+use api::common::{SecretStoreBackend, VaultSecretStoreSpec};
+use application::ports::{BoundInstance, SecretStore, SecretStoreError, SecretStoreFactory};
 use futures::FutureExt;
-use k8s_openapi::api::core::v1::Secret;
-use kube::{Api, Client, ResourceExt};
+use kube::{Client, ResourceExt};
 use weebo_kit_adapters::{
     K8sSecretStore, Resolved, RoutingSecretStore, VaultConfig, VaultLogins, VaultSecretStore,
     read_secret_key,
@@ -27,7 +22,6 @@ use crate::gateway_factory::OperatorInstances;
 pub const FIELD_MANAGER: &str = "weebo-netbird-operator";
 /// `app.kubernetes.io/managed-by` of the `Secret`s this operator emits.
 pub const MANAGED_BY: &str = "weebo-netbird";
-const MANAGED_BY_LABEL: &str = "app.kubernetes.io/managed-by";
 
 /// The Kubernetes secret store, labelled and annotated as this operator's.
 pub fn kubernetes_secret_store(client: Client) -> K8sSecretStore {
@@ -70,39 +64,6 @@ impl NetbirdSecretStoreFactory {
             Resolved::Cluster(instance) => Ok(Some(instance)),
             Resolved::Local(_) => Ok(None),
         }
-    }
-
-    /// A Kubernetes `Secret`'s data, when this operator wrote it for `owner`.
-    async fn read_kubernetes(
-        &self,
-        namespace: &str,
-        name: &str,
-        owner: &SecretOwner<'_>,
-    ) -> Result<Option<BTreeMap<String, String>>, SecretStoreError> {
-        let api: Api<Secret> = Api::namespaced(self.client.clone(), namespace);
-        let Some(secret) = api
-            .get_opt(name)
-            .await
-            .map_err(|e| SecretStoreError(format!("reading Secret {namespace}/{name}: {e}")))?
-        else {
-            return Ok(None);
-        };
-        let ours = secret.labels().get(MANAGED_BY_LABEL).map(String::as_str) == Some(MANAGED_BY)
-            && secret
-                .annotations()
-                .get(api::SECRET_OWNER_ANNOTATION)
-                .is_none_or(|o| owner.is(o));
-        if !ours {
-            return Ok(None);
-        }
-        Ok(Some(
-            secret
-                .data
-                .unwrap_or_default()
-                .into_iter()
-                .filter_map(|(k, v)| String::from_utf8(v.0).ok().map(|v| (k, v)))
-                .collect(),
-        ))
     }
 }
 
@@ -176,50 +137,5 @@ impl SecretStoreFactory for NetbirdSecretStoreFactory {
             Box::new(move || vault_for(client, logins, name, vault).boxed()),
             store_spec.backend,
         )))
-    }
-}
-
-#[async_trait::async_trait]
-impl SecretValues for NetbirdSecretStoreFactory {
-    async fn read(
-        &self,
-        bound: &BoundInstance,
-        target: &SecretTarget,
-        owner: &SecretOwner<'_>,
-    ) -> Result<Option<BTreeMap<String, String>>, SecretStoreError> {
-        let namespace = target
-            .namespace
-            .as_deref()
-            .or(owner.namespace)
-            .unwrap_or_default();
-        if target.backend == SecretStoreBackend::Kubernetes {
-            return self.read_kubernetes(namespace, &target.name, owner).await;
-        }
-        let vault = self
-            .cluster_instance(bound)
-            .await?
-            .and_then(|i| {
-                i.spec
-                    .secret_store
-                    .vault
-                    .map(|v| (i.metadata.name.unwrap_or_default(), v))
-            })
-            .ok_or_else(|| SecretStoreError(format!("{bound} has no Vault secret store")))?;
-        let store = vault_for(self.client.clone(), self.vault.clone(), vault.0, vault.1)
-            .await
-            .map_err(SecretStoreError)?;
-        let path = match &target.path {
-            Some(p) => p.trim_matches('/').to_string(),
-            None => store.default_path(namespace, &target.name),
-        };
-        // shortcut: reads the instance's own mount only; a target on an
-        // additional mount reads as absent (none is configured in v0.1).
-        if target.mount.is_some() {
-            return Ok(None);
-        }
-        match store.owner_of(&path).await? {
-            Some(o) if owner.is(&o) => store.read_path(&path).await,
-            _ => Ok(None),
-        }
     }
 }

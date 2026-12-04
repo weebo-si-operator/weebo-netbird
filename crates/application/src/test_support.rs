@@ -16,15 +16,15 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use api::common::{SecretKeyRef, SecretStoreBackend, SecretTarget};
+use api::common::{SecretKeyRef, SecretStoreBackend};
 use api::namespace_policy::NamespaceRule;
 use domain::model::{AccountSettings, Kind, Object, ResourceRef};
 use weebo_kit_application::test_support::FakeSecretStore;
 
 use crate::ports::{
     BoundInstance, ClusterError, ClusterReader, Created, GatewayError, InstanceSettings, Named,
-    NewToken, PolicySource, RefState, RemoteGateway, SecretOwner, SecretStore, SecretStoreError,
-    SecretStoreFactory, SecretValues, Token,
+    NewToken, PolicySource, RefState, RemoteGateway, SecretStore, SecretStoreError,
+    SecretStoreFactory, Token,
 };
 use crate::use_cases::Env;
 
@@ -546,28 +546,6 @@ impl SecretStoreFactory for FakeStores {
     }
 }
 
-#[async_trait::async_trait]
-impl SecretValues for FakeStores {
-    async fn read(
-        &self,
-        _instance: &BoundInstance,
-        target: &SecretTarget,
-        owner: &SecretOwner<'_>,
-    ) -> Result<Option<BTreeMap<String, String>>, SecretStoreError> {
-        let ns = target
-            .namespace
-            .as_deref()
-            .or(owner.namespace)
-            .unwrap_or("<none>");
-        let key = format!("{ns}/{}", target.name);
-        Ok(self
-            .0
-            .owner_of(&key)
-            .filter(|o| owner.is(o))
-            .and_then(|_| self.0.get(&key)))
-    }
-}
-
 /// The instance every fake CR is bound to.
 pub fn instance() -> BoundInstance {
     BoundInstance::cluster("netbird")
@@ -602,7 +580,6 @@ impl World {
             cluster: &self.cluster,
             policies: &self.cluster,
             stores: &self.stores,
-            values: &self.stores,
             instance: &self.instance,
         }
     }

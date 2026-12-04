@@ -133,17 +133,13 @@ async fn issue(
 /// prefix. `Ok(false)` when one lost it (D26).
 async fn targets_hold(
     cr: &NetbirdSetupKey,
-    env: &Env<'_>,
+    store: &dyn SecretStore,
     targets: &[(SecretTarget, String)],
     prefix: Option<&str>,
 ) -> Result<bool, Failure> {
     let owner = owner(cr);
     for (target, key) in targets {
-        let held = env
-            .values
-            .read(env.instance, target, &owner)
-            .await
-            .map_err(target_failed)?;
+        let held = store.read(target, &owner).await.map_err(target_failed)?;
         let Some(value) = held.as_ref().and_then(|m| m.get(key)) else {
             return Ok(false);
         };
@@ -252,7 +248,7 @@ impl Reconcile for NetbirdSetupKey {
         }
         // A revoked key's value is useless: no target is re-issued.
         if !desired.revoked {
-            match targets_hold(self, env, &targets, remote.prefix.as_deref()).await {
+            match targets_hold(self, store.as_ref(), &targets, remote.prefix.as_deref()).await {
                 Ok(true) => {}
                 Ok(false) => {
                     let why = "a secret target lost the value".to_string();

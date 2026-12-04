@@ -139,7 +139,6 @@ async fn run(telemetry: &telemetry::Telemetry) -> anyhow::Result<()> {
         cluster: cluster.clone(),
         policies: cluster,
         stores: stores.clone(),
-        values: stores,
         instances,
         recorder: Recorder::new(
             client.clone(),

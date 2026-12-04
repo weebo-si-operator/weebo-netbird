@@ -35,7 +35,6 @@ fn ctx(client: Client, gateway: Arc<FakeGateway>, stores: FakeStores) -> Arc<Ctx
         cluster: cluster.clone(),
         policies: cluster,
         stores: stores.clone(),
-        values: stores,
         instances,
         recorder: Recorder::new(
             client,

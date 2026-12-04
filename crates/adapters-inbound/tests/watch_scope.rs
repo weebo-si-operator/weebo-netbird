@@ -247,7 +247,6 @@ fn ctx(operator: &Client, scope: WatchScope) -> (Arc<Ctx>, Arc<Health>) {
         cluster: cluster.clone(),
         policies: cluster,
         stores: stores.clone(),
-        values: stores,
         instances,
         recorder: Recorder::new(
             operator.clone(),

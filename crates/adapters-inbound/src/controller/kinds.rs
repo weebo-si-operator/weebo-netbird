@@ -105,7 +105,6 @@ fn env<'a>(
         cluster: ctx.cluster.as_ref(),
         policies: ctx.policies.as_ref(),
         stores: ctx.stores.as_ref(),
-        values: ctx.values.as_ref(),
         instance,
     }
 }

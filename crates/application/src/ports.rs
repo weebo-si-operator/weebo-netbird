@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use api::common::{SecretKeyRef, SecretStoreBackend, SecretTarget, VaultPathGrant};
+use api::common::{SecretKeyRef, SecretStoreBackend, VaultPathGrant};
 use api::namespace_policy::NamespaceRule;
 use domain::error::ReasonCode;
 use domain::model::{AccountSettings, Kind, Object, ResourceRef};
@@ -246,18 +246,6 @@ pub trait ClusterReader: Send + Sync {
         secret: &SecretKeyRef,
         value: &str,
     ) -> Result<(), ClusterError>;
-}
-
-/// Reads back what the secret stores hold (D27): only a value `owner`
-/// wrote, `None` for an absent one or another owner's.
-#[async_trait::async_trait]
-pub trait SecretValues: Send + Sync {
-    async fn read(
-        &self,
-        instance: &BoundInstance,
-        target: &SecretTarget,
-        owner: &SecretOwner<'_>,
-    ) -> Result<Option<BTreeMap<String, String>>, SecretStoreError>;
 }
 
 /// The namespace policies, as the CRD spells their rules.

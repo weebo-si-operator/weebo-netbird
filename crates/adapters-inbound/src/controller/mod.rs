@@ -10,7 +10,6 @@ use api::Status;
 use api::status::Condition;
 use application::ports::{
     BoundInstance, ClusterReader, GatewayFactory, InstanceDirectory, Policies, SecretStoreFactory,
-    SecretValues,
 };
 use application::use_cases::Outcome;
 use domain::Failure;
@@ -60,7 +59,6 @@ pub struct Ctx {
     /// The secret stores of each instance (setup key targets).
     pub stores: Arc<dyn SecretStoreFactory>,
     /// What those stores hold (D27).
-    pub values: Arc<dyn SecretValues>,
     /// Which instance a CR lives on (the kit's `Instances`, on the watch
     /// scope).
     pub instances: Arc<dyn InstanceDirectory>,
