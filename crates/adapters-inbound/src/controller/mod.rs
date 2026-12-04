@@ -390,4 +390,11 @@ mod tests {
             (ReasonCode::KubernetesApiError, events::RECONCILE)
         );
     }
+
+    #[test]
+    fn the_api_metric_carries_the_prefix() {
+        assert!(
+            adapters_outbound::metered::REQUESTS_METRIC.starts_with(&format!("{METRIC_PREFIX}_"))
+        );
+    }
 }

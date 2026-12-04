@@ -77,6 +77,9 @@ reconcileConcurrency: 4
 # each worker keeps its own allocator arena, and the idle memory grows with
 # them; reconciles wait on the network, not on CPU.
 workerThreads: 4
+# -- NetBird API calls in flight at once per NetBird server, however many
+# reconciles run (env WEEBO_NETBIRD_MAX_INFLIGHT).
+netbirdMaxInflight: 8
 # -- `text` or `json` log lines (env LOG_FORMAT).
 logFormat: text
 

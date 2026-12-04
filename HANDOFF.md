@@ -43,7 +43,12 @@ All kinds: `deletionPolicy` (`Delete`/`Orphan`), finalizer,
   groups per kind), `import` (the importer's adoption plan), `test_support`
   fakes. Stored values are read back through the kit's `SecretStore::read`.
 - `adapters-outbound`: `NetbirdGateway` (error mapping, read-modify-PUT),
-  `NetbirdGatewayFactory`, `KubeClusterReader`, `NetbirdSecretStoreFactory`.
+  `NetbirdGatewayFactory`, `KubeClusterReader`, `NetbirdSecretStoreFactory`;
+  `MeteredGateway` wraps every gateway: `weebo_netbird_netbird_requests_total
+  {operation,result}` (alert `WeeboNetbirdNetbirdApiErrors`), at most
+  `WEEBO_NETBIRD_MAX_INFLIGHT` (chart `netbirdMaxInflight`, 8) calls per
+  NetBird server, a `429` (no `Retry-After`) pausing that server's calls and
+  retried after 1, 2, 4 s.
 - `adapters-inbound`: generic `kinds::run::<K>` controller, instance and
   namespace-policy controllers, webhook.
 - `operator`: wiring. `crdgen`, `testkit` from the template.

@@ -700,6 +700,11 @@
       "maximum": 64,
       "description": "tokio worker threads (WEEBO_WORKER_THREADS), 4 by default."
     },
+    "netbirdMaxInflight": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "NetBird API calls in flight at once per NetBird server (WEEBO_NETBIRD_MAX_INFLIGHT), 8 by default."
+    },
     "logFormat": {
       "type": "string",
       "enum": [

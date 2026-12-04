@@ -41,10 +41,26 @@ admitted:
   - netbirdnameservergroups
   - netbirdnetworks
 # The operator's own environment variables.
-env: []
+env:
+  - name: WEEBO_NETBIRD_MAX_INFLIGHT
+    value: {{ .Values.netbirdMaxInflight | quote }}
 egress:
   - comment: NetBird instances (management API).
     rules: {{ toJson .Values.networkPolicy.egress.netbird }}
 # Alerts on the operator's own metrics, appended to the kit's.
-alerts: []
+alerts:
+{{- $sel := printf "namespace=%q, job=%q" .Release.Namespace (printf "%s-metrics" (include "weebo-operator.fullname" .)) }}
+{{- $requests := printf "{__name__=~\"weebo_netbird_netbird_requests(_total)*\", %s" $sel }}
+  - alert: WeeboNetbirdNetbirdApiErrors
+    expr: |
+      sum by (operation) (rate({{ $requests }}, result=~"unavailable|rate_limited|error"}[15m]))
+        /
+      sum by (operation) (rate({{ $requests }}}[15m]))
+        > 0.2
+    for: 15m
+    labels:
+      severity: warning
+    annotations:
+      summary: {{`'NetBird API {{ $labels.operation }} failing ({{ $value | humanizePercentage }})'`}}
+      description: NetBird is unreachable, rate-limiting the operator or answering errors; affected CRs report NetbirdUnavailable, RateLimited or RemoteError.
 {{- end -}}

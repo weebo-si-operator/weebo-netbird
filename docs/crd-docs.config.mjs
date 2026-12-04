@@ -66,7 +66,20 @@ ideas behind the fields, start with [Concepts](/docs/concepts).`,
   },
   reference: {
     metricsPrefix: "weebo_netbird",
-    extraMetrics: [],
+    extraMetrics: [
+      {
+        name: "weebo_netbird_netbird_requests_total",
+        type: "counter",
+        labels: "`operation` (the gateway call, e.g. `create`, `update_account`), `result` (`ok`, `not_found`, `conflict`, `refused`, `rejected`, `rate_limited`, `unavailable`, `error`)",
+        description: "NetBird API calls, each attempt counted (a `429` is retried after 1, 2 then 4 s, every call to that server paused meanwhile). At most `WEEBO_NETBIRD_MAX_INFLIGHT` (chart `netbirdMaxInflight`, default 8) run at once per NetBird server",
+      },
+      {
+        name: "weebo_netbird_netbird_request_duration_seconds",
+        type: "histogram",
+        labels: "`operation`",
+        description: "NetBird API call duration",
+      },
+    ],
     remedies: {
       Reconciled: "Nothing",
       InstanceNotFound: "Create the instance, or fix `instanceRef`",
