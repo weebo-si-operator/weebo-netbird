@@ -1,0 +1,20 @@
+# A NetBird group (cluster-scoped), referenced by the other kinds as
+# `{name: team-a-peers}`.
+apiVersion: netbird.weebo.io/v1alpha1
+kind: NetbirdGroup
+metadata:
+  name: team-a-peers
+spec:
+  # Default: metadata.name. NetBird refuses a duplicate name.
+  displayName: team-a-peers
+  # Unset: the only NetbirdInstance.
+  instanceRef:
+    name: main
+  # `Orphan` keeps the group in NetBird when the CR is deleted.
+  deletionPolicy: Delete
+---
+apiVersion: netbird.weebo.io/v1alpha1
+kind: NetbirdGroup
+metadata:
+  name: team-a-routers
+spec: {}

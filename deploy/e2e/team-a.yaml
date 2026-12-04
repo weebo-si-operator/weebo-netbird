@@ -1,0 +1,57 @@
+# The team's half of the golden path (namespace team-a), allowed by the
+# `teams` NetbirdNamespacePolicy of golden-path.yaml.
+apiVersion: netbird.weebo.io/v1alpha1
+kind: NetbirdSetupKey
+metadata:
+  name: edge
+  namespace: team-a
+spec:
+  autoGroups:
+    - name: team-a-peers
+  # A Kubernetes Secret `edge-key` in team-a, key NB_SETUP_KEY.
+  secretTargets:
+    - name: edge-key
+---
+apiVersion: netbird.weebo.io/v1alpha1
+kind: NetbirdPolicy
+metadata:
+  name: web
+  namespace: team-a
+spec:
+  description: e2e
+  rules:
+    - name: https
+      protocol: Tcp
+      ports: ["443"]
+      sources:
+        - name: team-a-peers
+      destinations:
+        - name: team-a-routers
+---
+# deletionPolicy Delete (the default): run.sh checks the route is gone
+# from NetBird with its CR.
+apiVersion: netbird.weebo.io/v1alpha1
+kind: NetbirdRoute
+metadata:
+  name: lan
+  namespace: team-a
+spec:
+  network: 10.20.0.0/16
+  groups:
+    - name: team-a-peers
+  peerGroups:
+    - name: team-a-routers
+---
+# deletionPolicy Orphan: run.sh checks it stays in NetBird.
+apiVersion: netbird.weebo.io/v1alpha1
+kind: NetbirdNameserverGroup
+metadata:
+  name: internal
+  namespace: team-a
+spec:
+  deletionPolicy: Orphan
+  domains: [team-a.internal]
+  nameservers:
+    - ip: 10.20.0.53
+  groups:
+    - name: team-a-peers

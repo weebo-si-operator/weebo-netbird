@@ -271,8 +271,8 @@ podLabels: {}
 
 # -- Optional NetworkPolicy for the operator pods. Ingress: the webhook
 # port (from the API server) and the metrics port. Egress is only
-# restricted when `egress.enabled`; then DNS, the API server, Netbird
-# and Vault must be allowed explicitly (docs: "Security model").
+# restricted when `egress.enabled`; then DNS, the API server, NetBird
+# (`egress.netbird`, required) and Vault must be allowed explicitly (docs: "Security model").
 networkPolicy:
   enabled: false
   # -- `NetworkPolicy` (any CNI) or `CiliumNetworkPolicy`. On Cilium an
@@ -322,8 +322,13 @@ networkPolicy:
           protocol: TCP
         - port: 6443
           protocol: TCP
-    # -- Egress rules (`to` + `ports`) to every Netbird a
-    # NetbirdInstance points at.
+    # -- Required when egress.enabled (the chart refuses to render
+    # without it): egress rules (`to` + `ports`) to every NetBird
+    # management server a NetbirdInstance or NetbirdLocalInstance points
+    # at, e.g. `[{to: [{ipBlock: {cidr: 203.0.113.10/32}}], ports: [{port:
+    # 443, protocol: TCP}]}]`, or for an in-cluster server `[{to:
+    # [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name:
+    # netbird}}}], ports: [{port: 80, protocol: TCP}]}]`.
     netbird: []
     # -- Egress rules to Vault, when a secretStore uses it.
     vault: []

@@ -1,0 +1,22 @@
+# A NetBird network (namespaced): resources reachable through its routers,
+# each resource in groups that policies can target
+# (destinationResource / destinations).
+apiVersion: netbird.weebo.io/v1alpha1
+kind: NetbirdNetwork
+metadata:
+  name: datacenter
+  namespace: team-a
+spec:
+  description: team-a datacenter
+  resources:
+    - name: team-a-db
+      address: 10.30.0.10/32
+      groups:
+        - name: team-a-peers
+    - name: team-a-apps
+      address: "*.apps.team-a.internal"
+  routers:
+    - peerGroups:
+        - name: team-a-routers
+      masquerade: true
+      metric: 100

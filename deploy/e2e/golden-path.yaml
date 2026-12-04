@@ -1,0 +1,51 @@
+# kind e2e golden path, cluster-scoped half (deploy/e2e/run.sh applies it,
+# waits for it to be Ready, then applies team-a.yaml): the instance on the
+# disposable NetBird (netbird.yaml), the allow-list of the team namespaces
+# and the groups their objects may use.
+apiVersion: netbird.weebo.io/v1alpha1
+kind: NetbirdInstance
+metadata:
+  name: main
+spec:
+  url: http://netbird.netbird.svc:8080
+  # The PAT of the `weebo-netbird-operator` service user run.sh creates.
+  tokenSecretRef:
+    name: netbird-operator
+    namespace: netbird
+    key: token
+---
+apiVersion: netbird.weebo.io/v1alpha1
+kind: NetbirdNamespacePolicy
+metadata:
+  name: teams
+spec:
+  rules:
+    - namespaces: ["team-*"]
+      allowedKinds:
+        - NetbirdSetupKey
+        - NetbirdPolicy
+        - NetbirdRoute
+        - NetbirdNameserverGroup
+        - NetbirdNetwork
+      # A team only puts peers into its own groups (D7).
+      allowedGroups: ["team-a-*"]
+      effect: Allow
+---
+apiVersion: netbird.weebo.io/v1alpha1
+kind: NetbirdGroup
+metadata:
+  name: team-a-peers
+spec: {}
+---
+apiVersion: netbird.weebo.io/v1alpha1
+kind: NetbirdGroup
+metadata:
+  name: team-a-routers
+spec: {}
+---
+# Outside the team's allowedGroups: denied.yaml tries to use it.
+apiVersion: netbird.weebo.io/v1alpha1
+kind: NetbirdGroup
+metadata:
+  name: admins
+spec: {}

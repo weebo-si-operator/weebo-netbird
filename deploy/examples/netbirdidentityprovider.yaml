@@ -1,0 +1,23 @@
+# An external OIDC identity provider of the NetBird login page
+# (cluster-scoped). NetBird fetches the issuer's discovery document at
+# creation: it must be https and reachable.
+#
+#   kubectl -n weebo-netbird-system create secret generic netbird-sso \
+#     --from-literal=client-id=... --from-literal=client-secret=...
+apiVersion: netbird.weebo.io/v1alpha1
+kind: NetbirdIdentityProvider
+metadata:
+  name: company-sso
+spec:
+  type: oidc
+  displayName: Company SSO
+  issuer: https://sso.example.com/realms/company
+  clientIdSecretRef:
+    namespace: weebo-netbird-system
+    name: netbird-sso
+    key: client-id
+  # Read on every reconcile: a changed value is sent again.
+  clientSecretRef:
+    namespace: weebo-netbird-system
+    name: netbird-sso
+    key: client-secret

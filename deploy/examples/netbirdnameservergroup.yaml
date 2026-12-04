@@ -1,0 +1,18 @@
+# Nameservers (namespaced) team-a's peers use for its internal domain.
+apiVersion: netbird.weebo.io/v1alpha1
+kind: NetbirdNameserverGroup
+metadata:
+  name: internal
+  namespace: team-a
+spec:
+  description: team-a internal zone
+  domains: [team-a.internal]
+  searchDomainsEnabled: true
+  nameservers:
+    - ip: 10.20.0.53
+    - ip: 10.20.0.54
+      port: 53
+  groups:
+    - name: team-a-peers
+  # Keep it in NetBird when the CR is deleted.
+  deletionPolicy: Orphan

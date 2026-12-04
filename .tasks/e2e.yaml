@@ -1,0 +1,68 @@
+version: "3"
+
+# kind end-to-end test (deploy/e2e/run.sh): also run by
+# .github/workflows/e2e.yml. Needs a container engine kind can use: docker,
+# else podman (kind's podman provider).
+
+vars:
+  CLUSTER: weebo-netbird-e2e
+  # `localhost/`: what podman names a local build; docker accepts it too, so
+  # the name loaded into kind is the one the chart asks for.
+  IMAGE: localhost/weebo-netbird-operator:e2e
+  ENGINE:
+    sh: command -v docker >/dev/null 2>&1 && echo docker || echo podman
+
+env:
+  # Ignored by kind when the engine is docker.
+  KIND_EXPERIMENTAL_PROVIDER: "{{if eq .ENGINE \"podman\"}}podman{{end}}"
+
+tasks:
+  default:
+    desc: "Full kind e2e: cluster, operator image, cert-manager, a disposable NetBird, the chart, golden path, denials, failover, deletion policies, teardown (usage: task e2e [CONTAINERFILE=Containerfile.static])"
+    cmds:
+      - task: up
+      - defer: { task: down }
+      - task: image
+      - task: run
+
+  up:
+    desc: "Create the kind cluster (kept if it already exists)"
+    status:
+      - mise exec -- kind get clusters | grep -qx {{.CLUSTER}}
+    cmds:
+      - mise exec -- kind create cluster --name {{.CLUSTER}} --wait 2m
+
+  image:
+    desc: "Build the operator image (CONTAINERFILE, default Containerfile) and load it into the kind cluster"
+    cmds:
+      - "{{.ENGINE}} build -t {{.IMAGE}} -f {{.CONTAINERFILE | default \"Containerfile\"}} ."
+      # Through an archive: `kind load docker-image` only knows docker.
+      - defer: rm -f target/e2e-image.tar
+      - mkdir -p target && {{.ENGINE}} save -o target/e2e-image.tar {{.IMAGE}}
+      - mise exec -- kind load image-archive target/e2e-image.tar --name {{.CLUSTER}}
+
+  run:
+    desc: "Deploy cert-manager, NetBird and the chart into the kind cluster, then walk the golden path"
+    env:
+      IMAGE: "{{.IMAGE}}"
+    cmds:
+      - mise exec -- kubectl config use-context kind-{{.CLUSTER}}
+      - mise exec -- deploy/e2e/run.sh
+
+  examples:
+    desc: "Check deploy/examples/ against the CRDs (schema and CEL rules): server-side dry-run on a throwaway kind cluster (the e2e one) with the CRDs only, no webhook"
+    cmds:
+      # The e2e's cluster (one kind cluster at a time fits the default
+      # inotify limits): deleted at the end, not to be run during an e2e.
+      - task: up
+      - defer: { task: down }
+      - mise exec -- kubectl config use-context kind-{{.CLUSTER}}
+      - for f in deploy/crd/*.yaml; do mise exec -- kubectl apply --server-side -f "$f" >/dev/null; done
+      - mise exec -- kubectl wait --for=condition=Established --timeout=60s crd --all
+      - for ns in team-a team-b; do mise exec -- kubectl create namespace "$ns" --dry-run=client -o yaml | mise exec -- kubectl apply -f - >/dev/null; done
+      - mise exec -- kubectl apply --dry-run=server -f deploy/examples/
+
+  down:
+    desc: "Delete the kind cluster"
+    cmds:
+      - mise exec -- kind delete cluster --name {{.CLUSTER}}
