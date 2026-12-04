@@ -74,6 +74,16 @@ fn known(done: &[NamedId], old: &BTreeMap<String, String>) -> Vec<NamedId> {
     done.iter().cloned().chain(rest).collect()
 }
 
+/// Writes `status.<field>` at once, after a part was created or deleted:
+/// a pass cut short (pod killed) before its final patch must not leave
+/// it unrecorded, or the next pass creates it again (an orphan).
+async fn record_parts(env: &Env<'_>, field: &str, list: Option<&[NamedId]>) -> Result<(), Failure> {
+    env.status
+        .record(serde_json::json!({ field: list }))
+        .await
+        .map_err(super::cluster_failure)
+}
+
 async fn sync_all(cr: &NetbirdNetwork, env: &Env<'_>, parts: &mut Parts) -> Result<(), Failure> {
     let s = &cr.spec;
     let network = Network {
@@ -131,6 +141,9 @@ async fn sync_all(cr: &NetbirdNetwork, env: &Env<'_>, parts: &mut Parts) -> Resu
             id: synced.id,
         });
         parts.resources = Some(known(&resources, &old));
+        if synced.write == Some(RemoteWrite::Created) {
+            record_parts(env, "resources", parts.resources.as_deref()).await?;
+        }
     }
     while let Some((name, gone)) = old.pop_first() {
         if let Err(f) = delete(env.gateway, &resource_kind, &gone).await {
@@ -139,6 +152,8 @@ async fn sync_all(cr: &NetbirdNetwork, env: &Env<'_>, parts: &mut Parts) -> Resu
             return Err(f);
         }
         parts.write = parts.write.or(Some(RemoteWrite::Drift));
+        parts.resources = Some(known(&resources, &old));
+        record_parts(env, "resources", parts.resources.as_deref()).await?;
     }
     parts.resources = Some(resources);
 
@@ -175,6 +190,9 @@ async fn sync_all(cr: &NetbirdNetwork, env: &Env<'_>, parts: &mut Parts) -> Resu
             id: synced.id,
         });
         parts.routers = Some(known(&routers, &old));
+        if synced.write == Some(RemoteWrite::Created) {
+            record_parts(env, "routers", parts.routers.as_deref()).await?;
+        }
     }
     while let Some((name, gone)) = old.pop_first() {
         if let Err(f) = delete(env.gateway, &router_kind, &gone).await {
@@ -183,6 +201,8 @@ async fn sync_all(cr: &NetbirdNetwork, env: &Env<'_>, parts: &mut Parts) -> Resu
             return Err(f);
         }
         parts.write = parts.write.or(Some(RemoteWrite::Drift));
+        parts.routers = Some(known(&routers, &old));
+        record_parts(env, "routers", parts.routers.as_deref()).await?;
     }
     parts.routers = Some(routers);
     parts.peers = Some(peers.status());
@@ -325,5 +345,54 @@ mod tests {
         // Only the printer was created; the network was not.
         assert_eq!(outcome.ready.unwrap(), r#"network "home" synced"#);
         assert_eq!(outcome.write, Some(RemoteWrite::Drift));
+    }
+
+    /// The status as `env.status` left it, the final patch lost (the pod
+    /// killed before it).
+    fn recorded_status(world: &World) -> api::status::Status {
+        let mut merged = serde_json::Map::new();
+        for fields in world.status.0.lock().unwrap().iter() {
+            merged.extend(fields.as_object().unwrap().clone());
+        }
+        serde_json::from_value(merged.into()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn parts_are_recorded_as_soon_as_they_are_created() {
+        let world = World::default();
+        world.cluster.add_group("lan", "g-lan");
+        let mut cr = network(
+            "home",
+            serde_json::json!({
+                "resources": [{"name": "nas", "address": "192.168.1.10", "groups": [{"name": "lan"}]}],
+                "routers": [
+                    {"name": "a", "peerGroups": [{"name": "lan"}]},
+                    {"name": "b", "peer": "gw"}
+                ]
+            }),
+        );
+        // Fails at router `b` (no such peer yet), after `nas` and `a`.
+        assert!(cr.reconcile(&world.env()).await.ready.is_err());
+        cr.status = Some(recorded_status(&world));
+        let status = cr.status.as_ref().unwrap();
+        assert_eq!(status.resources.len(), 1);
+        assert_eq!(status.routers.len(), 1);
+
+        world.gateway.add_peer("p-gw", "gw");
+        world.gateway.clear_writes();
+        let outcome = cr.reconcile(&world.env()).await;
+        assert_eq!(
+            outcome.reason(),
+            ReasonCode::Reconciled,
+            "{:?}",
+            outcome.ready
+        );
+        assert_eq!(world.gateway.writes(), ["create network router"]);
+
+        // A removed part's delete is recorded at once too.
+        cr.status = Some(recorded_status(&world));
+        cr.spec.routers.pop();
+        cr.reconcile(&world.env()).await;
+        assert_eq!(recorded_status(&world).routers.len(), 1);
     }
 }
