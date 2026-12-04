@@ -122,5 +122,10 @@ ideas behind the fields, start with [Concepts](/docs/concepts).`,
       Released: "Nothing",
       LeavesWatchScope: "Set the `force-orphan` annotation first, or move the CR to another release's selector",
     },
+    // `task perf`'s report (target/perf/weebo-netbird.json), copied here.
+    perfReport: "perf/weebo-netbird.json",
+    // Refreshed every week by .github/workflows/perf.yml; the report
+    // dates itself.
+    perfScheduled: true,
   },
 });

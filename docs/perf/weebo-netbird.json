@@ -1,0 +1,560 @@
+{
+  "label": "weebo-netbird",
+  "startup_secs": 0.20397994,
+  "shutdown_secs": 0.008805364,
+  "background_api_requests_per_min": 20.0,
+  "phases": [
+    {
+      "name": "startup",
+      "kind": "idle",
+      "wall_secs": 30.03530124,
+      "usage": {
+        "samples": 121,
+        "rss_peak_mib": 23.63671875,
+        "rss_median_mib": 23.6171875,
+        "cpu_seconds": 0.0,
+        "cpu_mean_millicores": 0.0,
+        "cpu_peak_millicores": 0.0,
+        "rss_slope_mib_per_min": 0.0924037177136977,
+        "fds_max": 24,
+        "threads_max": 5
+      },
+      "reconciles": 0.0,
+      "reconcile_errors": 0.0,
+      "reconcile_p95_secs": null,
+      "api_requests": 15.988232920000002,
+      "api_requests_per_min": 31.93888310074429,
+      "api_top": [
+        [
+          "PUT leases",
+          7.0
+        ],
+        [
+          "GET leases",
+          6.0
+        ],
+        [
+          "GET ",
+          2.0
+        ],
+        [
+          "GET endpoints",
+          1.0
+        ],
+        [
+          "GET endpointslices",
+          1.0
+        ]
+      ],
+      "objects": null,
+      "convergence_secs": null
+    },
+    {
+      "name": "warm-up burst",
+      "kind": "load",
+      "wall_secs": 2.748614448,
+      "usage": {
+        "samples": 11,
+        "rss_peak_mib": 30.3046875,
+        "rss_median_mib": 29.08203125,
+        "cpu_seconds": 0.32,
+        "cpu_mean_millicores": 127.99576707758614,
+        "cpu_peak_millicores": 239.76131185977212,
+        "rss_slope_mib_per_min": 63.15072532942046,
+        "fds_max": 40,
+        "threads_max": 5
+      },
+      "reconciles": 300.0,
+      "reconcile_errors": 0.0,
+      "reconcile_p95_secs": 0.1,
+      "api_requests": 2602.083795184,
+      "api_requests_per_min": 56801.355979425454,
+      "api_top": [
+        [
+          "POST events",
+          600.0
+        ],
+        [
+          "GET secrets",
+          400.0
+        ],
+        [
+          "PATCH netbirdsetupkeys",
+          400.0
+        ],
+        [
+          "PATCH netbirdgroups",
+          300.0
+        ],
+        [
+          "PATCH netbirdpolicies",
+          300.0
+        ],
+        [
+          "LIST netbirdnamespacepolicies",
+          200.0
+        ],
+        [
+          "GET netbirdgroups",
+          100.0
+        ],
+        [
+          "GET netbirdpolicies",
+          100.0
+        ]
+      ],
+      "objects": 300,
+      "convergence_secs": 2.720569385
+    },
+    {
+      "name": "warm-up churn",
+      "kind": "load",
+      "wall_secs": 2.776942861,
+      "usage": {
+        "samples": 11,
+        "rss_peak_mib": 31.1484375,
+        "rss_median_mib": 31.08203125,
+        "cpu_seconds": 0.20999999999999996,
+        "cpu_mean_millicores": 84.0029038459813,
+        "cpu_peak_millicores": 200.44342334644782,
+        "rss_slope_mib_per_min": 7.269923745127339,
+        "fds_max": 42,
+        "threads_max": 5
+      },
+      "reconciles": 300.0,
+      "reconcile_errors": 0.0,
+      "reconcile_p95_secs": 0.09893048128342247,
+      "api_requests": 1200.0743523796666,
+      "api_requests_per_min": 25929.399612079378,
+      "api_top": [
+        [
+          "GET secrets",
+          400.0
+        ],
+        [
+          "LIST netbirdnamespacepolicies",
+          200.0
+        ],
+        [
+          "PATCH netbirdgroups",
+          200.0
+        ],
+        [
+          "PATCH netbirdpolicies",
+          200.0
+        ],
+        [
+          "PATCH netbirdsetupkeys",
+          200.0
+        ],
+        [
+          "GET netbirdgroups",
+          100.0
+        ],
+        [
+          "GET netbirdpolicies",
+          100.0
+        ],
+        [
+          "GET netbirdsetupkeys",
+          100.0
+        ]
+      ],
+      "objects": 300,
+      "convergence_secs": 2.746462171
+    },
+    {
+      "name": "warm-up delete",
+      "kind": "load",
+      "wall_secs": 0.76951984,
+      "usage": {
+        "samples": 3,
+        "rss_peak_mib": 32.49609375,
+        "rss_median_mib": 32.49609375,
+        "cpu_seconds": 0.24,
+        "cpu_mean_millicores": 480.14556669174505,
+        "cpu_peak_millicores": 963.1245184803789,
+        "rss_slope_mib_per_min": 153.64536713244405,
+        "fds_max": 42,
+        "threads_max": 5
+      },
+      "reconciles": 0.0,
+      "reconcile_errors": 0.0,
+      "reconcile_p95_secs": null,
+      "api_requests": 1699.7434933866666,
+      "api_requests_per_min": 132530.18869948824,
+      "api_top": [
+        [
+          "POST events",
+          600.0
+        ],
+        [
+          "GET secrets",
+          400.0
+        ],
+        [
+          "DELETE netbirdgroups",
+          100.0
+        ],
+        [
+          "DELETE netbirdpolicies",
+          100.0
+        ],
+        [
+          "DELETE netbirdsetupkeys",
+          100.0
+        ],
+        [
+          "DELETE secrets",
+          100.0
+        ],
+        [
+          "GET netbirdgroups",
+          100.0
+        ],
+        [
+          "GET netbirdpolicies",
+          100.0
+        ]
+      ],
+      "objects": 300,
+      "convergence_secs": 0.73765161
+    },
+    {
+      "name": "baseline",
+      "kind": "idle",
+      "wall_secs": 30.084165569,
+      "usage": {
+        "samples": 121,
+        "rss_peak_mib": 32.5078125,
+        "rss_median_mib": 32.5078125,
+        "cpu_seconds": 0.0,
+        "cpu_mean_millicores": 0.0,
+        "cpu_peak_millicores": 0.0,
+        "rss_slope_mib_per_min": 0.0,
+        "fds_max": 22,
+        "threads_max": 5
+      },
+      "reconciles": 0.0,
+      "reconcile_errors": 0.0,
+      "reconcile_p95_secs": null,
+      "api_requests": 16.971944810333333,
+      "api_requests_per_min": 33.84892581728498,
+      "api_top": [
+        [
+          "PUT leases",
+          7.0
+        ],
+        [
+          "GET leases",
+          6.0
+        ],
+        [
+          "GET ",
+          2.0
+        ],
+        [
+          "GET endpoints",
+          1.0
+        ],
+        [
+          "GET endpointslices",
+          1.0
+        ],
+        [
+          "WATCH roles",
+          1.0
+        ]
+      ],
+      "objects": null,
+      "convergence_secs": null
+    },
+    {
+      "name": "cycle burst",
+      "kind": "load",
+      "wall_secs": 2.766502441,
+      "usage": {
+        "samples": 11,
+        "rss_peak_mib": 32.9140625,
+        "rss_median_mib": 32.76953125,
+        "cpu_seconds": 0.3899999999999999,
+        "cpu_mean_millicores": 155.96850908459214,
+        "cpu_peak_millicores": 559.8133850884536,
+        "rss_slope_mib_per_min": 6.663901467656253,
+        "fds_max": 39,
+        "threads_max": 5
+      },
+      "reconciles": 300.0,
+      "reconcile_errors": 0.0,
+      "reconcile_p95_secs": 0.096875,
+      "api_requests": 2599.0778325196666,
+      "api_requests_per_min": 56368.88933841356,
+      "api_top": [
+        [
+          "POST events",
+          600.0
+        ],
+        [
+          "GET secrets",
+          400.0
+        ],
+        [
+          "PATCH netbirdsetupkeys",
+          400.0
+        ],
+        [
+          "PATCH netbirdgroups",
+          300.0
+        ],
+        [
+          "PATCH netbirdpolicies",
+          300.0
+        ],
+        [
+          "LIST netbirdnamespacepolicies",
+          200.0
+        ],
+        [
+          "GET netbirdgroups",
+          100.0
+        ],
+        [
+          "GET netbirdpolicies",
+          100.0
+        ]
+      ],
+      "objects": 300,
+      "convergence_secs": 2.729849775
+    },
+    {
+      "name": "cycle loaded",
+      "kind": "idle",
+      "wall_secs": 30.04002012,
+      "usage": {
+        "samples": 120,
+        "rss_peak_mib": 32.9140625,
+        "rss_median_mib": 32.9140625,
+        "cpu_seconds": 0.0,
+        "cpu_mean_millicores": 0.0,
+        "cpu_peak_millicores": 0.0,
+        "rss_slope_mib_per_min": 0.0,
+        "fds_max": 39,
+        "threads_max": 5
+      },
+      "reconciles": 0.0,
+      "reconcile_errors": 0.0,
+      "reconcile_p95_secs": null,
+      "api_requests": 19.98665996,
+      "api_requests_per_min": 39.92006639175314,
+      "api_top": [
+        [
+          "PUT leases",
+          7.0
+        ],
+        [
+          "GET leases",
+          6.0
+        ],
+        [
+          "GET ",
+          2.0
+        ],
+        [
+          "GET endpoints",
+          1.0
+        ],
+        [
+          "GET endpointslices",
+          1.0
+        ],
+        [
+          "WATCH clusterrolebindings",
+          1.0
+        ],
+        [
+          "WATCH ingressclasses",
+          1.0
+        ],
+        [
+          "WATCH ipaddresses",
+          1.0
+        ]
+      ],
+      "objects": null,
+      "convergence_secs": null
+    },
+    {
+      "name": "cycle churn",
+      "kind": "load",
+      "wall_secs": 2.776170438,
+      "usage": {
+        "samples": 11,
+        "rss_peak_mib": 33.2109375,
+        "rss_median_mib": 33.203125,
+        "cpu_seconds": 0.16999999999999993,
+        "cpu_mean_millicores": 67.9850829306556,
+        "cpu_peak_millicores": 119.9684559740601,
+        "rss_slope_mib_per_min": 1.3125005746179466,
+        "fds_max": 43,
+        "threads_max": 5
+      },
+      "reconciles": 300.0,
+      "reconcile_errors": 0.0,
+      "reconcile_p95_secs": 0.09663212435233161,
+      "api_requests": 1202.074609854,
+      "api_requests_per_min": 25979.844610405005,
+      "api_top": [
+        [
+          "GET secrets",
+          400.0
+        ],
+        [
+          "LIST netbirdnamespacepolicies",
+          200.0
+        ],
+        [
+          "PATCH netbirdgroups",
+          200.0
+        ],
+        [
+          "PATCH netbirdpolicies",
+          200.0
+        ],
+        [
+          "PATCH netbirdsetupkeys",
+          200.0
+        ],
+        [
+          "GET netbirdgroups",
+          100.0
+        ],
+        [
+          "GET netbirdpolicies",
+          100.0
+        ],
+        [
+          "GET netbirdsetupkeys",
+          100.0
+        ]
+      ],
+      "objects": 300,
+      "convergence_secs": 2.732753014
+    },
+    {
+      "name": "cycle delete",
+      "kind": "load",
+      "wall_secs": 0.774431915,
+      "usage": {
+        "samples": 3,
+        "rss_peak_mib": 33.3203125,
+        "rss_median_mib": 33.3203125,
+        "cpu_seconds": 0.1599999999999997,
+        "cpu_mean_millicores": 319.66470752425374,
+        "cpu_peak_millicores": 640.2323787441878,
+        "rss_slope_mib_per_min": 4.680383993761869,
+        "fds_max": 43,
+        "threads_max": 5
+      },
+      "reconciles": 0.0,
+      "reconcile_errors": 0.0,
+      "reconcile_p95_secs": null,
+      "api_requests": 1700.7418560283334,
+      "api_requests_per_min": 131766.92409648435,
+      "api_top": [
+        [
+          "POST events",
+          600.0
+        ],
+        [
+          "GET secrets",
+          400.0
+        ],
+        [
+          "DELETE netbirdgroups",
+          100.0
+        ],
+        [
+          "DELETE netbirdpolicies",
+          100.0
+        ],
+        [
+          "DELETE netbirdsetupkeys",
+          100.0
+        ],
+        [
+          "DELETE secrets",
+          100.0
+        ],
+        [
+          "GET netbirdgroups",
+          100.0
+        ],
+        [
+          "GET netbirdpolicies",
+          100.0
+        ]
+      ],
+      "objects": 300,
+      "convergence_secs": 0.736515499
+    },
+    {
+      "name": "final",
+      "kind": "idle",
+      "wall_secs": 30.084925545,
+      "usage": {
+        "samples": 121,
+        "rss_peak_mib": 33.3203125,
+        "rss_median_mib": 33.3203125,
+        "cpu_seconds": 0.0,
+        "cpu_mean_millicores": 0.0,
+        "cpu_peak_millicores": 0.0,
+        "rss_slope_mib_per_min": 0.0,
+        "fds_max": 23,
+        "threads_max": 5
+      },
+      "reconciles": 0.0,
+      "reconcile_errors": 0.0,
+      "reconcile_p95_secs": null,
+      "api_requests": 28.971691485,
+      "api_requests_per_min": 57.779816888690924,
+      "api_top": [
+        [
+          "PUT leases",
+          7.0
+        ],
+        [
+          "GET leases",
+          6.0
+        ],
+        [
+          "GET ",
+          2.0
+        ],
+        [
+          "GET endpoints",
+          1.0
+        ],
+        [
+          "GET endpointslices",
+          1.0
+        ],
+        [
+          "WATCH limitranges",
+          1.0
+        ],
+        [
+          "WATCH netbirdaccountsettings",
+          1.0
+        ],
+        [
+          "WATCH netbirdgroups",
+          1.0
+        ]
+      ],
+      "objects": null,
+      "convergence_secs": null
+    }
+  ],
+  "measured_at": "2026-12-04T12:35:27.592611259Z",
+  "kit_version": "0.36.0"
+}
