@@ -1,7 +1,8 @@
 //! Integration test: a real `kube-apiserver` + `etcd` (envtest), the real
 //! controllers of `NetbirdGroup` (cluster-scoped) and `NetbirdSetupKey`
-//! (namespaced, with a secret target) running against it, NetBird, the
-//! cluster reads and the secret store swapped for in-memory fakes.
+//! (namespaced, with a secret target), and of `NetbirdNamespacePolicy`,
+//! running against it, NetBird, the cluster reads and the secret store
+//! swapped for in-memory fakes.
 
 #![expect(
     clippy::expect_used,
@@ -13,7 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use adapters_inbound::controller::{self, Ctx, Shutdown, kinds};
-use api::{NetbirdGroup, NetbirdSetupKey};
+use api::{NetbirdGroup, NetbirdNamespacePolicy, NetbirdSetupKey};
 use application::test_support::{FakeCluster, FakeStores};
 use k8s_openapi::api::core::v1::Event;
 use kube::Client;
@@ -176,4 +177,37 @@ async fn lifecycles_create_report_emit_and_delete() {
         .unwrap();
     testkit::polling::wait_for_absence(&groups, "devs", TIMEOUT, POLL).await;
     assert!(gateway.object(&group_id).is_none());
+}
+
+#[tokio::test]
+async fn a_namespace_policy_reports_its_rules() {
+    let cluster = testkit::envtest::start().await;
+    let client = cluster.client();
+    let ctx = ctx(
+        client.clone(),
+        Arc::new(FakeGateway::default()),
+        FakeStores::default(),
+    );
+    tokio::spawn(controller::namespace_policy::run(client.clone(), ctx));
+    let policies: Api<NetbirdNamespacePolicy> = Api::all(client.clone());
+    let policy: NetbirdNamespacePolicy = serde_json::from_value(serde_json::json!({
+        "apiVersion": "netbird.weebo.io/v1alpha1", "kind": "NetbirdNamespacePolicy",
+        "metadata": {"name": "vpn"},
+        "spec": {"rules": [{"namespaces": ["vpn"], "allowedKinds": ["NetbirdRoute"]}]},
+    }))
+    .expect("a valid NetbirdNamespacePolicy");
+    policies
+        .create(&PostParams::default(), &policy)
+        .await
+        .unwrap();
+    let state = testkit::polling::wait_for(&policies, "vpn", TIMEOUT, POLL, |p| {
+        ready(p.status.as_ref())
+    })
+    .await;
+    assert_eq!(state.0, "True");
+    policies
+        .delete("vpn", &DeleteParams::default())
+        .await
+        .unwrap();
+    testkit::polling::wait_for_absence(&policies, "vpn", TIMEOUT, POLL).await;
 }
