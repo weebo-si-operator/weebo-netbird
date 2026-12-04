@@ -31,6 +31,9 @@ includes:
     checksum: c380bc9422c6ccb8ee79be961095605baecd888db59659e603f69baa277c7b20
     vars:
       CHART: deploy/charts/weebo-netbird
+      # A restricted egress needs a NetBird rule (NOTES.txt refuses it
+      # without one): the kit's "everything on" render sets egress.enabled.
+      SMOKE_SET: "--set 'networkPolicy.egress.netbird[0].to[0].ipBlock.cidr=192.0.2.10/32' --set 'networkPolicy.egress.netbird[0].ports[0].port=443'"
 
 # `crates/testkit` builds the `envtest` crate, whose bindgen step needs a
 # real libclang.so and the C headers. Defaults match Fedora's clang-libs +
@@ -104,6 +107,13 @@ tasks:
     desc: "helm lint + smoke renders of the operator chart (the kit's value combinations)"
     cmds:
       - task: helm:lint
+      # Refused: a restricted egress without any NetBird rule (helm lint
+      # doesn't render NOTES.txt, helm template does).
+      - task: helm:deps
+      - >-
+        ! mise exec -- helm template smoke deploy/charts/weebo-netbird
+        --set networkPolicy.enabled=true --set networkPolicy.egress.enabled=true
+        --set 'networkPolicy.egress.apiServer.to[0].ipBlock.cidr=10.0.0.1/32' > /dev/null 2>&1
 
   test:
     desc: "Fast unit + contract tests (lib-level, no cluster)"

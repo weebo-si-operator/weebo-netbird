@@ -1,3 +1,10 @@
+{{- /* Rendered by helm install/upgrade/template/lint: a restricted egress
+without a NetBird rule would leave the operator unable to reach any
+instance. */ -}}
+{{- $np := .Values.networkPolicy -}}
+{{- if and $np.enabled $np.egress.enabled (empty $np.egress.netbird) -}}
+{{- fail "networkPolicy.egress.netbird is required when networkPolicy.egress.enabled: list the egress rules (`to` + `ports`) to every NetBird management server a NetbirdInstance or NetbirdLocalInstance points at, or the operator cannot reach them" -}}
+{{- end -}}
 {{ include "weebo-operator.notes" . }}
 
 1. Connect a Netbird with an API token:
