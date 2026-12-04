@@ -12,7 +12,10 @@ includes:
     taskfile: https://raw.githubusercontent.com/weebo-si-operator/weebo-operator-kit/v0.36.0/tasks/rust.yaml
     checksum: a44fdcef4f3675efb8b8727c590703adfe88cbcc8012d1a974cbf86c4af7a900
     vars:
-      COVERAGE_FAIL_UNDER: "85"
+      COVERAGE_FAIL_UNDER: "90"
+      # The binaries' main.rs (argument parsing, wiring, signal handling)
+      # are left out; their logic lives in the crates tested here.
+      COVERAGE_IGNORE: '(testkit|test_support|/tests/|/src/main\.rs$)'
       # The live suites run under coverage: `task coverage` starts the server.
       COVERAGE_REQUIRE_ENV: "NETBIRD_URL NETBIRD_TOKEN"
   repo:
@@ -123,7 +126,7 @@ tasks:
       - task: test:integration
 
   coverage:
-    desc: "Line coverage of every test layer, the live suites included against a podman netbird-server (cargo llvm-cov), failing under 85%; writes target/lcov.info"
+    desc: "Line coverage of every test layer (cargo llvm-cov), the live suites included against a podman netbird-server, the binaries' main.rs left out; fails under 90%, writes target/lcov.info"
     cmds:
       - mise exec -- ./scripts/live-netbird.sh task rust:coverage
 

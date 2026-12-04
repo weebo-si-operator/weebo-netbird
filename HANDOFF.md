@@ -81,11 +81,15 @@ unmanaged (warned). Docs: `docs/content/docs/importing.mdx`.
 
 ### Tests (all green)
 
-- `task lint`, `task test`, `task test:all`, `task audit`.
-- Unit: domain 19, application 29 (9 import), api 6, netbird-client 9,
+- `task lint`, `task test`, `task test:all`, `task audit`, `task coverage`.
+- Unit: domain 19, application 42 (12 import), api 6, netbird-client 9,
   inbound 2.
-- Contract (wiremock): gateway 14, importer Vault targets 2. Envtest:
-  `setup_key_controller` 1, `watch_scope` 2, importer `adopt` 1 (dry run,
+- Contract (wiremock): gateway 14, netbird-client 2, importer Vault
+  targets 2. Envtest: `setup_key_controller` 2 (with the namespace policy
+  controller), `watch_scope` 2, `webhook` 1 (account settings per
+  instance, Vault path rules, unresolved instance left to the reconcile),
+  `kube_adapters` 1 (gateway factory, secret store factory, cluster
+  reader and their failure mapping), importer `adopt` 1 (dry run,
   adoption, Secret taken over, claimed id and swapped value refused).
 - `task test:live-netbird`: 3 ignored tests against a real 0.84.1 under
   podman (service-user PAT renewal; CRUD of every v0.1 kind but the
@@ -94,6 +98,16 @@ unmanaged (warned). Docs: `docs/content/docs/importing.mdx`.
   Secret, 7 CRs imported, then the real controllers reconcile them all to
   `Ready` with no `weebo_netbird_remote_writes_total` at all — same key
   id, same value).
+- `task coverage`: the kit's `rust:coverage` run inside
+  `scripts/live-netbird.sh` (the script runs the command it is given with
+  `NETBIRD_URL`/`NETBIRD_TOKEN` exported; without them it fails up
+  front). Fails under **90 %** lines (92.6 % on 2026-12-04, from 82.9 %).
+  `COVERAGE_IGNORE` adds `/src/main\.rs$`: the three binaries' `main`
+  (operator wiring, leader election and signal handling; the importer's
+  and crdgen's argument parsing and printing) hold no logic of their own.
+- Fixed on the way: `KubeClusterReader::write_secret_value` sent a merge
+  patch with `force`, refused by the client: the D11 token renewal never
+  stored the new PAT (it created one, then deleted it).
 
 ## Verified live (0.84.1)
 
