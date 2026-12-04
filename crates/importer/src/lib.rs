@@ -203,6 +203,7 @@ impl Importer {
             policies: &self.cluster,
             stores: &self.stores,
             instance: &instance,
+            status: &application::ports::NoRecord,
         };
         let vault = match cr.needs_vault(&self.stores, &instance).await? {
             true => Some(self.vault(&instance, options).await?),

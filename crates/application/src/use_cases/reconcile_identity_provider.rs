@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 use super::admission::check_identity_provider;
 use super::{
     Env, Outcome, Reconcile, cleanup_one, cluster_failure, instance_ready, invalid, recorded_id,
-    sync_or_create, synced_message,
+    sync_own_or_create, synced_message,
 };
 
 const KIND: Kind = Kind::IdentityProvider;
@@ -73,8 +73,8 @@ impl Reconcile for NetbirdIdentityProvider {
                 }
             }
             // A recreated IdP (gone from NetBird) gets its secret again.
-            let mut synced = sync_or_create(
-                env.gateway,
+            let mut synced = sync_own_or_create(
+                env,
                 &KIND,
                 remote_id,
                 &Object::IdentityProvider(desired.clone()),

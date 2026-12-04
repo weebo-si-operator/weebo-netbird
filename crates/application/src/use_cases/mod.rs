@@ -28,7 +28,7 @@ use serde_json::{Map, Value};
 
 use crate::ports::{
     BoundInstance, ClusterReader, GatewayError, GatewayFactoryError, InstanceError, Named,
-    Policies, RemoteGateway, SecretStoreFactory, instance_reason,
+    Policies, RemoteGateway, SecretStoreFactory, StatusRecorder, instance_reason,
 };
 
 impl From<GatewayError> for Failure {
@@ -155,6 +155,8 @@ pub struct Env<'a> {
     pub policies: &'a Policies,
     pub stores: &'a dyn SecretStoreFactory,
     pub instance: &'a BoundInstance,
+    /// The CR's own status, written before the reconcile ends.
+    pub status: &'a dyn StatusRecorder,
 }
 
 /// One reconcile per CRD.
@@ -333,6 +335,40 @@ pub struct Synced {
     pub id: String,
     pub write: Option<RemoteWrite>,
     pub drift: Drift,
+}
+
+/// [`sync`] for the CR's own object: a created id is recorded in the
+/// status (with the instance) before anything else runs.
+pub async fn sync_own(
+    env: &Env<'_>,
+    kind: &Kind,
+    remote_id: Option<&str>,
+    desired: &Object,
+) -> Result<Synced, Failure> {
+    sync_own_or_create(env, kind, remote_id, desired, desired).await
+}
+
+/// [`sync_or_create`] for the CR's own object, recording a created id.
+pub async fn sync_own_or_create(
+    env: &Env<'_>,
+    kind: &Kind,
+    remote_id: Option<&str>,
+    desired: &Object,
+    created: &Object,
+) -> Result<Synced, Failure> {
+    let synced = sync_or_create(env.gateway, kind, remote_id, desired, created).await?;
+    if synced.write == Some(RemoteWrite::Created) {
+        record_id(env, &synced.id).await?;
+    }
+    Ok(synced)
+}
+
+/// Records `id` as the CR's `remoteId` (with its instance) right away.
+pub async fn record_id(env: &Env<'_>, id: &str) -> Result<(), Failure> {
+    env.status
+        .record(serde_json::json!({ "remoteId": id, "instance": env.instance }))
+        .await
+        .map_err(cluster_failure)
 }
 
 /// Reads the object by `remote_id` (D5): none recorded, or gone from

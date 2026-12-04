@@ -15,7 +15,7 @@ use domain::{Drift, Failure, RemoteWrite};
 use super::admission::{check_network, groups_of_network, peers_of_network};
 use super::{
     Env, Groups, Outcome, Reconcile, cleanup_one, delete, enforce, instance_ready, invalid,
-    namespace_of, peer_id, policy_names, recorded_id, sync,
+    namespace_of, peer_id, policy_names, recorded_id, sync, sync_own,
 };
 
 /// What the network and its parts ended on, kept on a failure too: the
@@ -75,8 +75,8 @@ async fn sync_all(cr: &NetbirdNetwork, env: &Env<'_>, parts: &mut Parts) -> Resu
         name: cr.remote_name(),
         description: s.description.clone(),
     };
-    let synced = sync(
-        env.gateway,
+    let synced = sync_own(
+        env,
         &Kind::Network,
         recorded_id(cr.status.as_ref()),
         &Object::Network(network),

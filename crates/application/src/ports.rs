@@ -222,6 +222,27 @@ pub struct VaultPaths {
     pub path_grants: Vec<VaultPathGrant>,
 }
 
+/// Status fields of the CR being reconciled, written at once instead of
+/// with the reconcile's final status: the id of a remote object just
+/// created, so a pass cut short (an answer lost, the pod killed) never
+/// creates that object a second time. `fields` is a JSON object of status
+/// fields (`null` drops one).
+#[async_trait::async_trait]
+pub trait StatusRecorder: Send + Sync {
+    async fn record(&self, fields: serde_json::Value) -> Result<(), String>;
+}
+
+/// Records nothing: dry runs, and the importer, whose adoption seeds the
+/// status itself.
+pub struct NoRecord;
+
+#[async_trait::async_trait]
+impl StatusRecorder for NoRecord {
+    async fn record(&self, _fields: serde_json::Value) -> Result<(), String> {
+        Ok(())
+    }
+}
+
 /// The cluster as the use-cases read it: other CRs and Secrets.
 #[async_trait::async_trait]
 pub trait ClusterReader: Send + Sync {

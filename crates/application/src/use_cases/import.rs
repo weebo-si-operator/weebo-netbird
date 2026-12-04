@@ -412,6 +412,7 @@ pub async fn plan<K: Importable>(
             policies: env.policies,
             stores: &stores,
             instance: env.instance,
+            status: &crate::ports::NoRecord,
         })
         .await;
     let writes = dry.writes.into_inner().unwrap_or_else(|p| p.into_inner());

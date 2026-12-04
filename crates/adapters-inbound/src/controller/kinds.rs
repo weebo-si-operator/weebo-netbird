@@ -14,7 +14,7 @@ use std::fmt::Debug;
 use std::sync::Arc;
 use std::time::Instant;
 
-use application::ports::{BoundInstance, InstanceError};
+use application::ports::{BoundInstance, InstanceError, StatusRecorder};
 use application::use_cases::{Env, Outcome, Reconcile, instance_failure};
 use domain::error::ReasonCode;
 use domain::{Failure, RemoteWrite};
@@ -99,6 +99,7 @@ fn env<'a>(
     ctx: &'a Ctx,
     gateway: &'a dyn application::ports::RemoteGateway,
     instance: &'a BoundInstance,
+    status: &'a dyn StatusRecorder,
 ) -> Env<'a> {
     Env {
         gateway,
@@ -106,6 +107,26 @@ fn env<'a>(
         policies: ctx.policies.as_ref(),
         stores: ctx.stores.as_ref(),
         instance,
+        status,
+    }
+}
+
+/// The CR's status, patched at once through the kit's `status::record`.
+struct CrStatus<'a, K: Clone + Debug + DeserializeOwned> {
+    api: &'a Api<K>,
+    name: String,
+}
+
+#[async_trait::async_trait]
+impl<K> StatusRecorder for CrStatus<'_, K>
+where
+    K: Clone + Debug + DeserializeOwned + Send + Sync,
+{
+    async fn record(&self, fields: serde_json::Value) -> Result<(), String> {
+        weebo_kit_runtime::status::record(self.api, super::FIELD_MANAGER, &self.name, &fields)
+            .await
+            .map(|_| ())
+            .map_err(|e| e.to_string())
     }
 }
 
@@ -125,7 +146,15 @@ where
     let outcome = match resolve(&current, ctx).await {
         Err(e) => Outcome::failed(instance_failure(e)),
         Ok(bound) => match ctx.gateways.gateway_for(&bound).await {
-            Ok(gateway) => current.reconcile(&env(ctx, gateway.as_ref(), &bound)).await,
+            Ok(gateway) => {
+                let status = CrStatus {
+                    api,
+                    name: current.name_any(),
+                };
+                current
+                    .reconcile(&env(ctx, gateway.as_ref(), &bound, &status))
+                    .await
+            }
             Err(e) => Outcome::failed(e),
         }
         .on(bound),
@@ -154,7 +183,15 @@ where
         .await
         .map_err(|e| Error::Cleanup(Failure::from(e)))?;
     if let Some(note) = cr
-        .cleanup(&env(ctx, gateway.as_ref(), &bound))
+        .cleanup(&env(
+            ctx,
+            gateway.as_ref(),
+            &bound,
+            &CrStatus {
+                api,
+                name: cr.name_any(),
+            },
+        ))
         .await
         .map_err(Error::Cleanup)?
     {

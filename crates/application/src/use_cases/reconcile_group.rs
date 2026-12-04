@@ -7,7 +7,9 @@ use domain::Failure;
 use domain::error::ReasonCode;
 use domain::model::{Group, Kind, Object};
 
-use super::{Env, Outcome, Reconcile, cleanup_one, instance_ready, outcome_of, recorded_id, sync};
+use super::{
+    Env, Outcome, Reconcile, cleanup_one, instance_ready, outcome_of, recorded_id, sync_own,
+};
 
 #[async_trait::async_trait]
 impl Reconcile for NetbirdGroup {
@@ -36,8 +38,8 @@ impl Reconcile for NetbirdGroup {
                     ));
                 }
             }
-            sync(
-                env.gateway,
+            sync_own(
+                env,
                 &Kind::Group,
                 remote_id,
                 &Object::Group(Group { name: name.clone() }),
@@ -71,6 +73,11 @@ mod tests {
             outcome.ready
         );
         let id = outcome.remote_id.clone().unwrap();
+        // Recorded as soon as created, not only with the final status.
+        let recorded = world.status.0.lock().unwrap().clone();
+        assert_eq!(recorded.len(), 1);
+        assert_eq!(recorded[0]["remoteId"], id.as_str());
+        assert!(recorded[0]["instance"].is_object());
         cr.status = Some(api::status::Status {
             remote_id: Some(id.clone()),
             ..Default::default()

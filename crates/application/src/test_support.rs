@@ -618,6 +618,7 @@ pub struct World {
     pub stores: FakeStores,
     pub store: Arc<FakeSecretStore>,
     pub instance: BoundInstance,
+    pub status: FakeStatus,
 }
 
 impl Default for World {
@@ -629,6 +630,7 @@ impl Default for World {
             store: stores.0.clone(),
             stores,
             instance: instance(),
+            status: FakeStatus::default(),
         }
     }
 }
@@ -641,7 +643,23 @@ impl World {
             policies: &self.cluster,
             stores: &self.stores,
             instance: &self.instance,
+            status: &self.status,
         }
+    }
+}
+
+/// The status fields recorded before the reconcile ended, in order.
+#[derive(Default)]
+pub struct FakeStatus(pub std::sync::Mutex<Vec<serde_json::Value>>);
+
+#[async_trait::async_trait]
+impl crate::ports::StatusRecorder for FakeStatus {
+    async fn record(&self, fields: serde_json::Value) -> Result<(), String> {
+        self.0
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .push(fields);
+        Ok(())
     }
 }
 

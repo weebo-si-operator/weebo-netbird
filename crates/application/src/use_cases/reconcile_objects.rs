@@ -20,7 +20,7 @@ use super::admission::{
 };
 use super::{
     Env, Groups, Outcome, Reconcile, cleanup_one, cluster_failure, enforce, instance_ready,
-    invalid, namespace_of, outcome_of, peer_id, policy_names, recorded_id, sync,
+    invalid, namespace_of, outcome_of, peer_id, policy_names, recorded_id, sync_own,
 };
 
 async fn resource(
@@ -125,8 +125,8 @@ impl Reconcile for NetbirdPolicy {
             )
             .await?;
             let desired = desired_policy(self, env, namespace).await?;
-            sync(
-                env.gateway,
+            sync_own(
+                env,
                 &Kind::Policy,
                 recorded_id(self.status.as_ref()),
                 &Object::Policy(desired),
@@ -192,8 +192,8 @@ impl Reconcile for NetbirdRoute {
                 keep_route: s.keep_route,
                 skip_auto_apply: s.skip_auto_apply,
             };
-            sync(
-                env.gateway,
+            sync_own(
+                env,
                 &Kind::Route,
                 recorded_id(self.status.as_ref()),
                 &Object::Route(desired),
@@ -256,8 +256,8 @@ impl Reconcile for NetbirdNameserverGroup {
                 domains: s.domains.clone(),
                 search_domains_enabled: s.search_domains_enabled,
             };
-            sync(
-                env.gateway,
+            sync_own(
+                env,
                 &Kind::NameserverGroup,
                 recorded_id(self.status.as_ref()),
                 &Object::NameserverGroup(desired),
