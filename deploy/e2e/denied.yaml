@@ -1,0 +1,22 @@
+# Each document must be refused by the admission webhook (run.sh applies
+# them one by one and expects the reason code named above each).
+# NamespaceNotAllowed: a namespace no rule covers.
+apiVersion: netbird.weebo.io/v1alpha1
+kind: NetbirdSetupKey
+metadata:
+  name: rogue
+  namespace: other
+spec:
+  autoGroups:
+    - name: team-a-peers
+---
+# GroupNotAllowed: an allowed namespace putting peers into a group outside
+# its allowedGroups (D7).
+apiVersion: netbird.weebo.io/v1alpha1
+kind: NetbirdSetupKey
+metadata:
+  name: escalate
+  namespace: team-a
+spec:
+  autoGroups:
+    - name: admins

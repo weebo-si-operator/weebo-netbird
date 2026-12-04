@@ -1,0 +1,84 @@
+# Disposable NetBird for the kind e2e (deploy/e2e/run.sh): netbird-server
+# (management API + embedded IdP), SQLite on an emptyDir. Its config.yaml
+# (random auth secret and store key) is the `netbird-config` Secret run.sh
+# creates, as scripts/live-netbird.sh does under podman. Never use this
+# anywhere else.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: netbird
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: netbird
+  namespace: netbird
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: netbird
+  template:
+    metadata:
+      labels:
+        app: netbird
+    spec:
+      # The image defaults to root; it runs fine without (checked on 0.84.1).
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: netbird
+          # Pinned (tag + index digest); the release the operator is tested
+          # against (docs/spike.md, scripts/live-netbird.sh).
+          image: docker.io/netbirdio/netbird-server:0.84.1@sha256:ed0d0ffd29412c74e70b99c8db7f7d739181c9e482a1d4b2a5905a37d67c24e4
+          env:
+            # Lets POST /api/setup return the owner's PAT (create_pat).
+            - name: NB_SETUP_PAT_ENABLED
+              value: "true"
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              # Unauthenticated: {"setup_required": ...}.
+              path: /api/instance
+              port: http
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/netbird
+            - name: config
+              mountPath: /etc/netbird
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: data
+          emptyDir: {}
+        - name: config
+          secret:
+            secretName: netbird-config
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: netbird
+  namespace: netbird
+spec:
+  selector:
+    app: netbird
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
