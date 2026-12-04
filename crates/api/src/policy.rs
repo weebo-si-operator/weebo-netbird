@@ -26,10 +26,13 @@ pub struct NetbirdPolicySpec {
     /// The policy's name in NetBird. Default: `metadata.name`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display_name: Option<String>,
+    /// Free text shown next to the policy.
     #[serde(default)]
     pub description: String,
+    /// `false` keeps the policy but stops enforcing it.
     #[serde(default = "yes")]
     pub enabled: bool,
+    /// The policy's rules. The whole list is owned, matched by `name`.
     #[schemars(length(min = 1))]
     pub rules: Vec<PolicyRule>,
     #[serde(default)]
@@ -48,20 +51,26 @@ pub struct PolicyRule {
     /// Unique in the policy: rules are matched by name.
     #[schemars(length(min = 1))]
     pub name: String,
+    /// Free text shown next to the rule.
     #[serde(default)]
     pub description: String,
+    /// `false` keeps the rule but stops enforcing it.
     #[serde(default = "yes")]
     pub enabled: bool,
+    /// `Accept` (default) or `Drop` the matching traffic.
     #[serde(default)]
     pub action: RuleAction,
     /// Traffic allowed both ways.
     #[serde(default)]
     pub bidirectional: bool,
+    /// The protocol the rule matches: `All` (default), `Tcp`, `Udp`,
+    /// `Icmp`, or `NetbirdSsh` (SSH access through the remote server).
     #[serde(default)]
     pub protocol: RuleProtocol,
     /// Single ports, `"1"` to `"65535"`; `Tcp` and `Udp` only.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ports: Vec<String>,
+    /// Port ranges, `start` to `end` inclusive; `Tcp` and `Udp` only.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub port_ranges: Vec<PortRange>,
     /// The groups the traffic comes from.
@@ -102,8 +111,10 @@ pub enum RuleProtocol {
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, JsonSchema, PartialEq, Eq)]
 pub struct PortRange {
+    /// First port of the range.
     #[schemars(range(min = 1, max = 65535))]
     pub start: u16,
+    /// Last port of the range, included.
     #[schemars(range(min = 1, max = 65535))]
     pub end: u16,
 }

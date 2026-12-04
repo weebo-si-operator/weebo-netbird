@@ -1,0 +1,199 @@
+---
+title: Backup & disaster recovery
+description: What to back up, why a cluster rebuilt from GitOps alone duplicates VPN objects, and how to restore CRs onto the NetBird objects they own.
+---
+
+The operator keeps no state of its own: everything is in NetBird and in
+the CRs — **including their status**. The link between a CR and its
+NetBird object is **only** `status.remoteId`. The operator never looks an
+object up by name, so a CR that lost its status is, to the operator, a
+new CR.
+
+## What a rebuild from Git alone does
+
+GitOps tools and `kubectl apply` don't write `status`. Rebuild the
+cluster, install the operator, let Argo CD or Flux apply your manifests,
+and every CR starts without `remoteId` while NetBird still holds all the
+objects:
+
+| Kind | What happens | Effect |
+| --- | --- | --- |
+| `NetbirdGroup` | Create refused: `NetbirdObjectAlreadyExists` | Safe, but nothing is managed |
+| `NetbirdNameserverGroup` | Create refused: `NetbirdObjectAlreadyExists` | Safe, but nothing is managed |
+| `NetbirdAccountSettings` | Applied to the account (there is only one) | Fine |
+| `NetbirdPolicy`, `NetbirdRoute`, `NetbirdNetwork` (resources, routers) | **Created again** | **Duplicates**: two copies of every policy and route, the old ones unmanaged and never cleaned up |
+| `NetbirdSetupKey` | **Created again**, the new value written to the targets | A fresh key per CR, **while the old keys stay valid** in NetBird — live credentials nobody tracks |
+| `NetbirdIdentityProvider` | Created again, unless NetBird refuses the duplicate (not verified) | A second login button for the same provider |
+
+Policies and routes referencing groups also fail (`ReferenceNotReady`)
+because their `NetbirdGroup`s are not `Ready`, which limits the damage —
+but only until the groups are fixed. **Never let the operator reconcile
+restored CRs that have lost their status.** Use one of the procedures
+below.
+
+## What to back up
+
+| What | Holds | How |
+| --- | --- | --- |
+| NetBird's store (database) | The real objects, peers, users | NetBird's own backup (SQLite file or Postgres dump), on its own schedule |
+| The CRs **with their status** | `status.remoteId` of every CR, a network's `resources`/`routers` ids, a setup key's `keyExpiresIn` | Velero (with status restore), or the export below |
+| The instance token Secret | The operator's current PAT | Velero, or your secret manager — **re-backed up after every rotation** (`TokenRotated` Event) |
+| Setup key targets | The only copy of each key's value | Kubernetes Secrets: with the CRs. Vault: Vault's own backup |
+| Identity-provider client secrets, CA Secrets | Inputs | Wherever they come from |
+
+### Export the ids
+
+Run it on a schedule (a CronJob, or before every risky change) and store
+the result like a secret: it lists every managed object.
+
+```bash
+kinds=netbirdgroups,netbirdaccountsettings,netbirdidentityproviders,netbirdsetupkeys,netbirdnetworks,netbirdnameservergroups,netbirdroutes,netbirdpolicies
+kubectl get "$kinds" -A -o json | jq -r '.items[]
+  | select(.status.remoteId != null)
+  | [.kind, (.metadata.namespace // "-"), .metadata.name, .status.remoteId, .status.instance.name]
+  | @tsv' > netbird-ids-$(date +%F).tsv
+```
+
+Each line: kind, namespace (`-` for cluster-scoped), name, NetBird id,
+instance. A full `kubectl get "$kinds" -A -o yaml` next to it keeps the
+rest of the status.
+
+### Velero
+
+```bash
+velero backup create netbird-crs \
+  --include-resources 'netbird*.netbird.weebo.io,secrets' --include-cluster-resources=true
+```
+
+Velero does **not** restore the status subresource by default: restore
+with `--status-include-resources 'netbird*.netbird.weebo.io'`, and check a few
+CRs have their `remoteId` back **before** the operator runs.
+
+## Rebuilding the cluster, NetBird intact
+
+The CRs must reach the operator **paused** on their NetBird id, so it
+never creates anything. The [importer](/docs/importing) then binds each
+one, checks it, and lifts the pause.
+
+<Steps>
+<Step>
+
+### Install the operator without anything reconciling
+
+```bash
+helm install weebo-netbird oci://ghcr.io/weebo-si-operator/charts/weebo-netbird \
+  -n weebo-netbird --create-namespace --version X.Y.Z \
+  --set replicaCount=0 --set webhook.enabled=false
+```
+
+No replica means no reconcile; the webhook is off so the CRs can be
+applied without one (`failurePolicy: Fail` would refuse them). Restore the
+token Secret (or [create a new PAT](/docs/guides/install#the-operators-token))
+and the setup keys' Kubernetes Secrets.
+
+</Step>
+<Step>
+
+### Apply the CRs and pause them on their ids
+
+Let GitOps apply the manifests (or `kubectl apply`), then annotate each
+CR with its id from the export:
+
+```bash
+while IFS=$'\t' read -r kind ns name id _; do
+  if [ "$ns" = "-" ]; then
+    kubectl annotate "$kind" "$name" netbird.weebo.io/import-pending="$id" --overwrite
+  else
+    kubectl -n "$ns" annotate "$kind" "$name" netbird.weebo.io/import-pending="$id" --overwrite
+  fi
+done < netbird-ids-2026-12-01.tsv
+```
+
+A CR in Git but not in the export (created after it) gets no annotation:
+find it in NetBird by hand and annotate it, or delete the duplicate the
+operator will create later. Check that **every** CR is annotated before
+going on (`$kinds` is the list of the export):
+
+```bash
+kubectl get "$kinds" -A -o json | jq -r '.items[]
+  | select(.metadata.annotations["netbird.weebo.io/import-pending"] == null)
+  | "\(.kind) \(.metadata.namespace // "-") \(.metadata.name)"'
+```
+
+`NetbirdInstance`, `NetbirdLocalInstance` and `NetbirdNamespacePolicy`
+have no NetBird object: leave them as they are.
+
+</Step>
+<Step>
+
+### Import
+
+```bash
+weebo-netbird-importer --dry-run          # what would be bound, and the drift
+weebo-netbird-importer [--vault-jwt-file jwt]
+```
+
+Run it from the operator image (it is next to the operator binary) with
+a kubeconfig that may read and patch the CRs and Secrets, as in
+[Importing](/docs/importing). Each CR gets its `remoteId` back and its
+annotation is lifted. A setup key whose Kubernetes Secret was lost has no
+value to keep: it is refused, unless `--rotate` (a new key is issued and
+the old one deleted on the first reconcile).
+
+</Step>
+<Step>
+
+### Start the operator
+
+```bash
+helm upgrade weebo-netbird oci://ghcr.io/weebo-si-operator/charts/weebo-netbird \
+  -n weebo-netbird --version X.Y.Z --reuse-values \
+  --set replicaCount=2 --set webhook.enabled=true
+```
+
+Everything should come back `Ready` with no `Created` Event and a flat
+`weebo_netbird_remote_writes_total{cause="created"}`. A
+`NetbirdObjectAlreadyExists` means a CR was missed.
+
+</Step>
+</Steps>
+
+If you can't control the order (Argo CD syncs the operator and the CRs
+together), write the `netbird.weebo.io/import-pending` annotations **into
+the manifests** before the sync instead — the operator skips a paused CR
+even while it runs — then remove them from Git once imported: a GitOps
+tool that keeps re-applying the annotation pauses the CR again.
+
+With Velero restoring the status (`--status-include-resources`), none of
+this is needed: keep the operator at 0 replicas until the restore is
+done, check `remoteId`s, then scale up.
+
+## NetBird restored from an older backup
+
+The reverse case: the cluster is fine, NetBird's database goes back in
+time.
+
+- **Objects created after the backup** are gone: their CR's `remoteId`
+  answers 404 and the operator **creates them again** (new ids). Policies,
+  routes, groups come back as declared.
+- **Setup keys issued after the backup are lost**: the operator issues a
+  new key and rewrites the targets. Peers that registered with the lost
+  keys are gone from the restored database and must register again
+  (with the new value: restart them, or re-run your CI).
+- **Objects deleted after the backup reappear**, unmanaged (no CR knows
+  their id). Delete them by hand.
+- **The operator's token**: if it was rotated after the backup, the
+  restored database doesn't know the current PAT (`TokenRejected`), and
+  the PAT it does know was in the Secret before the rotation. Create a new
+  PAT for `weebo-netbird-operator` with an admin account and write it into
+  the Secret.
+- Fields the operator changed after the backup are drift: corrected on
+  the next pass (`DriftCorrected`).
+
+Restore NetBird from a backup **at least as recent** as your last
+setup-key issuance whenever you can, and announce the re-registration
+otherwise.
+
+## Next
+
+[Migrate from Terraform](/docs/guides/migration).

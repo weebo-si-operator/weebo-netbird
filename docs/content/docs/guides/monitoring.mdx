@@ -1,0 +1,121 @@
+---
+title: Monitoring
+description: Scrape the operator's metrics, the alerts the chart ships, and the NetBird API and token-expiry alerts to add.
+---
+
+## Scrape the metrics
+
+Each replica serves Prometheus metrics in plain HTTP on port `9090`
+(`GET /metrics`), behind the `weebo-netbird-metrics` Service — on by
+default (`metrics.prometheus.enabled`). With the prometheus-operator:
+
+```yaml
+serviceMonitor:
+  enabled: true
+  labels:
+    release: kube-prometheus-stack   # what your Prometheus selects on
+prometheusRule:
+  enabled: true
+```
+
+To also export traces and metrics over OTLP/gRPC, set
+`OTEL_EXPORTER_OTLP_ENDPOINT` through `extraEnv`.
+
+## What is exported
+
+From the kit, for every kind (labels and queries in
+[Metrics & health](/docs/reference/metrics)):
+
+| Metric | What |
+| --- | --- |
+| `weebo_netbird_reconcile_total{kind,result,reason}` | Reconcile runs, by the `Ready` reason they ended on |
+| `weebo_netbird_reconcile_duration_seconds{kind}` | Reconcile duration (histogram) |
+| `weebo_netbird_remote_writes_total{kind,cause}` | Writes to NetBird: `created`, `drift`, `deleted`. Flat at rest |
+| `weebo_netbird_webhook_decisions_total{kind,result}` | Admission decisions |
+| `weebo_netbird_leader` | `1` on the replica holding the Lease |
+
+**As of v0.1.2**, the operator also exports:
+
+| Metric | What |
+| --- | --- |
+| `weebo_netbird_requests_total{operation,result}` | Calls to the NetBird API, by operation and outcome |
+| `weebo_netbird_token_expiry_timestamp_seconds{instance}` | Expiry of the token each instance uses, as a Unix timestamp |
+
+They don't exist in v0.1.1 and earlier. Check the exact names and label
+values on a v0.1.2 replica (`curl …:9090/metrics`) before relying on the
+rules below.
+
+## Built-in alerts
+
+`prometheusRule.enabled` ships these (`prometheusRule.defaultRules: false`
+to drop them, `additionalRules` to add yours). They select the scrape job
+`weebo-netbird-metrics` in the release namespace.
+
+| Alert | Fires when | Severity |
+| --- | --- | --- |
+| `WeeboNetbirdOperatorDown` | No replica answers the scrape for 5 min: the webhook is most likely down too | critical |
+| `WeeboNetbirdNoLeader` | No replica reports `weebo_netbird_leader = 1` for 5 min: nothing reconciles | critical |
+| `WeeboNetbirdMultipleLeaders` | More than one leader for 5 min: two releases sharing a Lease name | warning |
+| `WeeboNetbirdReconcileErrors` | More than 10 % of a kind's reconciles fail over 15 min (`prometheusRule.reconcileErrorRatio`) | warning |
+| `WeeboNetbirdReconcileSlow` | p99 reconcile of a kind above 60 s for 30 min | info |
+| `WeeboNetbirdRepeatedDrift` | A kind is rewritten for drift more than 3 times in 30 min: usually a comparison to fix, not a real drift (`prometheusRule.repeatedDrift.enabled`) | warning |
+
+## NetBird API and token alerts (v0.1.2)
+
+Add these through `prometheusRule.additionalRules` once you run v0.1.2:
+
+```yaml
+prometheusRule:
+  enabled: true
+  additionalRules:
+    - alert: WeeboNetbirdApiErrors
+      expr: |
+        sum by (operation) (rate(weebo_netbird_requests_total{result!="success"}[15m]))
+          /
+        sum by (operation) (rate(weebo_netbird_requests_total[15m]))
+          > 0.2
+      for: 15m
+      labels: { severity: warning }
+      annotations:
+        summary: "NetBird API calls failing for {{ $labels.operation }}"
+        description: "Check the NetbirdInstance's Ready reason (NetbirdUnavailable, TokenRejected, RateLimited)."
+    - alert: WeeboNetbirdTokenExpiresSoon
+      expr: weebo_netbird_token_expiry_timestamp_seconds - time() < 14 * 86400
+      for: 1h
+      labels: { severity: warning }
+      annotations:
+        summary: "The operator's NetBird token of {{ $labels.instance }} expires in less than 14 days"
+        description: "Rotation failed or is disabled: see the instance's TokenExpiringSoon condition, or write a new PAT into the token Secret."
+    - alert: WeeboNetbirdTokenExpired
+      expr: weebo_netbird_token_expiry_timestamp_seconds - time() < 0
+      labels: { severity: critical }
+      annotations:
+        summary: "The operator's NetBird token of {{ $labels.instance }} has expired"
+```
+
+Adjust `result!="success"` to the label values your version exports. With
+rotation on, the token is renewed 30 days before expiry (`renewBefore`):
+the 14-day alert only fires when that renewal kept failing. Without the
+v0.1.2 metric, the same signal is the advisory condition
+`TokenExpiringSoon` on the instance (a `Normal` Event of that reason).
+
+## Useful queries
+
+```text
+# Why reconciles fail, by reason code
+sum by (reason) (rate(weebo_netbird_reconcile_total{result="error"}[15m]))
+
+# Instances that can't reach NetBird, or whose token is refused
+sum by (kind) (rate(weebo_netbird_reconcile_total{reason=~"NetbirdUnavailable|TokenRejected|UnsupportedNetbirdVersion"}[15m]))
+
+# Objects deleted in NetBird in the last hour (a prune, a namespace deletion)
+sum by (kind) (increase(weebo_netbird_remote_writes_total{cause="deleted"}[1h]))
+```
+
+The last one is worth an alert of your own: a burst of `deleted` writes
+on `NetbirdPolicy` or `NetbirdRoute` is how a GitOps prune shows up (see
+[Operations](/docs/guides/operations#deletion)).
+
+## Next
+
+[High availability & sizing](/docs/guides/high-availability).

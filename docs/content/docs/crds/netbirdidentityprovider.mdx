@@ -44,7 +44,7 @@ spec:
 | `displayName` | `string` | no |  | The name the login page shows. Default: `metadata.name`. |
 | [`instanceRef`](#spec.instanceRef) | `object` | no |  | The instance the provider lives on. Unset: the only `NetbirdInstance`. |
 | `issuer` | `string` | yes |  | The OIDC issuer, `https://` (NetBird fetches its discovery document at creation).<br /><br />Constraints: `pattern: ^https://` |
-| `type` | `string` | yes |  | Values: `"oidc"`, `"zitadel"`, `"entra"`, `"google"`, `"okta"`, `"pocketid"`, `"microsoft"`, `"adfs"` |
+| `type` | `string` | yes |  | The provider's flavour: `oidc` for any OpenID Connect issuer, or one the remote server knows by name.<br /><br />Values: `"oidc"`, `"zitadel"`, `"entra"`, `"google"`, `"okta"`, `"pocketid"`, `"microsoft"`, `"adfs"` |
 
 ### `spec.clientIdSecretRef` [#spec.clientIdSecretRef]
 

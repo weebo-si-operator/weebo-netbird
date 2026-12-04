@@ -1,0 +1,112 @@
+---
+title: Verify a release
+description: Check the cosign signatures, SBOM and provenance of the images, the chart and the CRD bundle before you deploy them.
+---
+
+Every release is built and published on GitHub Actions by
+weebo-operator-kit's reusable `publish.yml` workflow (called by this
+repository's), and signed **keylessly** with
+[cosign](https://docs.sigstore.dev/): no long-lived key; each signature
+carries a certificate naming the workflow and tag that produced it,
+recorded in the public Rekor transparency log.
+
+You need [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) 2.x or later.
+
+## The identity to expect
+
+| Field | Value |
+| --- | --- |
+| OIDC issuer | `https://token.actions.githubusercontent.com` |
+| Identity | `https://github.com/weebo-si-operator/weebo-operator-kit/.github/workflows/publish.yml@refs/tags/vA.B.C` (the kit's workflow, at the kit release this one uses) |
+| Repository | `weebo-si-operator/weebo-netbird` (the certificate's *GitHub Workflow Repository*) |
+
+The signing workflow is the kit's, so the identity names the kit; the
+repository it ran for is checked separately.
+
+```bash
+export COSIGN_ID='^https://github.com/weebo-si-operator/weebo-operator-kit/\.github/workflows/publish\.yml@refs/tags/v.*$'
+export COSIGN_ISSUER=https://token.actions.githubusercontent.com
+export COSIGN_REPO=weebo-si-operator/weebo-netbird
+```
+
+## Images
+
+```bash
+IMAGE=ghcr.io/weebo-si-operator/weebo-netbird-operator:vX.Y.Z   # or vX.Y.Z-static
+cosign verify "$IMAGE" \
+  --certificate-identity-regexp "$COSIGN_ID" \
+  --certificate-github-workflow-repository "$COSIGN_REPO" \
+  --certificate-oidc-issuer "$COSIGN_ISSUER"
+```
+
+Both images (Red Hat Hummingbird, and the statically linked `-static`
+when its build passed) are `linux/amd64` and contain the operator and
+`weebo-netbird-importer`. Pin what you verified by **digest**:
+
+```bash
+DIGEST=$(docker buildx imagetools inspect "$IMAGE" --format '{{json .Manifest}}' | jq -r .digest)
+helm upgrade --install weebo-netbird oci://ghcr.io/weebo-si-operator/charts/weebo-netbird \
+  --version X.Y.Z -n weebo-netbird --set image.digest="$DIGEST"
+```
+
+To enforce signatures at admission, use a policy engine (Sigstore
+policy-controller, Kyverno `verifyImages`…) with the same identity and
+issuer.
+
+### SBOM and provenance
+
+Both are BuildKit attestations attached to the image:
+
+```bash
+docker buildx imagetools inspect "$IMAGE" --format '{{json (index .SBOM "linux/amd64").SPDX}}'
+docker buildx imagetools inspect "$IMAGE" --format '{{json (index .Provenance "linux/amd64").SLSA}}'
+```
+
+## Helm chart
+
+The chart is an OCI artifact, signed the same way (its tag has no `v`):
+
+```bash
+cosign verify ghcr.io/weebo-si-operator/charts/weebo-netbird:X.Y.Z \
+  --certificate-identity-regexp "$COSIGN_ID" \
+  --certificate-github-workflow-repository "$COSIGN_REPO" \
+  --certificate-oidc-issuer "$COSIGN_ISSUER"
+```
+
+The same chart is attached to the GitHub Release as
+`weebo-netbird-X.Y.Z.tgz`; that copy has no signature of its own:
+install from the OCI registry, or compare its digest with the verified
+OCI artifact.
+
+## CRD bundle
+
+`weebo-netbird-crds.yaml` on the
+[GitHub Release](https://github.com/weebo-si-operator/weebo-netbird/releases)
+(every CRD, for `crds.install=false`) comes with its Sigstore bundle,
+`weebo-netbird-crds.yaml.sigstore.json`:
+
+```bash
+cosign verify-blob weebo-netbird-crds.yaml \
+  --bundle weebo-netbird-crds.yaml.sigstore.json \
+  --certificate-identity-regexp "$COSIGN_ID" \
+  --certificate-github-workflow-repository "$COSIGN_REPO" \
+  --certificate-oidc-issuer "$COSIGN_ISSUER"
+kubectl apply --server-side -f weebo-netbird-crds.yaml
+```
+
+## What the pipeline checks before signing
+
+- The chart's version and `appVersion` and the Cargo workspace version
+  equal the tag.
+- Each image is scanned by Grype (any High or Critical finding fails the
+  release, accepted ones are listed in the repository's `.grype.yaml`)
+  before and after the push, and smoke-run (`--version`).
+- The kit's library chart the chart depends on is itself verified with
+  cosign before packaging.
+
+Only then are the images, the chart and the CRD bundle signed and the
+GitHub Release created.
+
+## Next
+
+[Install](/docs/guides/install).

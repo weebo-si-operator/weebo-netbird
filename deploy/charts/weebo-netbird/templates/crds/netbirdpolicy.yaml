@@ -42,6 +42,7 @@ spec:
                 type: string
               description:
                 default: ''
+                description: Free text shown next to the policy.
                 type: string
               displayName:
                 description: 'The policy''s name in NetBird. Default: `metadata.name`.'
@@ -49,6 +50,7 @@ spec:
                 type: string
               enabled:
                 default: true
+                description: '`false` keeps the policy but stops enforcing it.'
                 type: boolean
               instanceRef:
                 description: |-
@@ -83,10 +85,12 @@ spec:
                 - message: namespace only applies to kind LocalInstance
                   rule: '!has(self.namespace) || !has(self.kind) || self.kind == ''LocalInstance'''
               rules:
+                description: The policy's rules. The whole list is owned, matched by `name`.
                 items:
                   properties:
                     action:
                       default: Accept
+                      description: '`Accept` (default) or `Drop` the matching traffic.'
                       enum:
                       - Accept
                       - Drop
@@ -136,6 +140,7 @@ spec:
                       type: boolean
                     description:
                       default: ''
+                      description: Free text shown next to the rule.
                       type: string
                     destinationResource:
                       description: |-
@@ -181,20 +186,24 @@ spec:
                       type: array
                     enabled:
                       default: true
+                      description: '`false` keeps the rule but stops enforcing it.'
                       type: boolean
                     name:
                       description: 'Unique in the policy: rules are matched by name.'
                       minLength: 1
                       type: string
                     portRanges:
+                      description: Port ranges, `start` to `end` inclusive; `Tcp` and `Udp` only.
                       items:
                         properties:
                           end:
+                            description: Last port of the range, included.
                             format: uint16
                             maximum: 65535.0
                             minimum: 1.0
                             type: integer
                           start:
+                            description: First port of the range.
                             format: uint16
                             maximum: 65535.0
                             minimum: 1.0
@@ -211,6 +220,9 @@ spec:
                       type: array
                     protocol:
                       default: All
+                      description: |-
+                        The protocol the rule matches: `All` (default), `Tcp`, `Udp`,
+                        `Icmp`, or `NetbirdSsh` (SSH access through the remote server).
                       enum:
                       - All
                       - Tcp
@@ -272,6 +284,7 @@ spec:
             - rules
             type: object
           status:
+            description: What the operator observed and recorded for the object.
             nullable: true
             properties:
               clientSecretHash:
@@ -362,8 +375,10 @@ spec:
                   description: A NetBird id, by the name the CR gives it.
                   properties:
                     id:
+                      description: The remote object's id.
                       type: string
                     name:
+                      description: The name the CR gives it.
                       type: string
                   required:
                   - id
@@ -386,8 +401,10 @@ spec:
                   description: A NetBird id, by the name the CR gives it.
                   properties:
                     id:
+                      description: The remote object's id.
                       type: string
                     name:
+                      description: The name the CR gives it.
                       type: string
                   required:
                   - id

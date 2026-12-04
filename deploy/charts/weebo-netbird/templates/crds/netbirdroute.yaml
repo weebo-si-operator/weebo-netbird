@@ -72,6 +72,7 @@ spec:
                 type: string
               description:
                 default: ''
+                description: Free text shown next to the route.
                 type: string
               domains:
                 description: The routed domains.
@@ -80,6 +81,7 @@ spec:
                 type: array
               enabled:
                 default: true
+                description: '`false` keeps the route but stops pushing it to peers.'
                 type: boolean
               groups:
                 description: The groups whose peers get the route.
@@ -212,6 +214,7 @@ spec:
             - message: a route takes a peer or peerGroups, exactly one
               rule: has(self.peer) != (has(self.peerGroups) && size(self.peerGroups) > 0)
           status:
+            description: What the operator observed and recorded for the object.
             nullable: true
             properties:
               clientSecretHash:
@@ -302,8 +305,10 @@ spec:
                   description: A NetBird id, by the name the CR gives it.
                   properties:
                     id:
+                      description: The remote object's id.
                       type: string
                     name:
+                      description: The name the CR gives it.
                       type: string
                   required:
                   - id
@@ -326,8 +331,10 @@ spec:
                   description: A NetBird id, by the name the CR gives it.
                   properties:
                     id:
+                      description: The remote object's id.
                       type: string
                     name:
+                      description: The name the CR gives it.
                       type: string
                   required:
                   - id

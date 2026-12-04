@@ -1,0 +1,180 @@
+---
+title: Migrate from Terraform
+description: Move objects managed by the netbirdio/netbird Terraform provider to CRs, one family at a time, without recreating anything or rotating setup keys.
+---
+
+The [importer](/docs/importing) binds a CR to an object NetBird already
+holds, by id. Migrating from the `netbirdio/netbird` provider is a loop:
+write the CRs paused on the ids Terraform knows, import them, check
+nothing is written, then make Terraform forget them.
+
+**Never let Terraform and the operator manage the same object.** Each
+would put back what the other changed, on every plan and every reconcile;
+and a `terraform destroy` (or a resource removed from the `.tf` without
+`state rm`) would delete an object a CR still owns.
+
+## Mapping
+
+| Terraform resource | Kind |
+| --- | --- |
+| `netbird_group` | `NetbirdGroup` (`peers`/`resources` are not owned) |
+| `netbird_setup_key` | `NetbirdSetupKey`; the value goes to `secretTargets` |
+| `netbird_policy` | `NetbirdPolicy` (rules embedded) |
+| `netbird_route` | `NetbirdRoute` |
+| `netbird_nameserver_group` | `NetbirdNameserverGroup` |
+| `netbird_network` + `netbird_network_resource` + `netbird_network_router` | One `NetbirdNetwork` |
+| `netbird_account_settings`, `netbird_dns_settings` | `NetbirdAccountSettings` (`spec.dns`) |
+| `netbird_identity_provider` | `NetbirdIdentityProvider` (client secret from a Secret) |
+| `data "netbird_group"` | No CR: an `{external: <name>}` group reference |
+
+Other resources (users, tokens, posture checks, DNS zones, peers…) have no
+kind in v0.1: leave them in Terraform.
+
+## Order
+
+One object family at a time, in dependency order, each finished before
+the next:
+
+1. groups;
+2. networks (their resources and routers);
+3. nameserver groups, routes, policies;
+4. **account settings and identity providers**;
+5. **setup keys, last** — they are credentials, and the step most worth
+   a dry run.
+
+A family referencing another (a policy's groups) needs that one imported
+first, or the references are not `Ready`. Within one run, the importer
+binds paused CRs in its own dependency order (groups first, policies
+last).
+
+## For each family
+
+<Steps>
+<Step>
+
+### Find the ids
+
+```bash
+terraform state list | grep netbird_policy
+terraform state show 'netbird_policy.rift_ci_s3' | grep -E '^\s+id\s'
+```
+
+</Step>
+<Step>
+
+### Write the CRs, paused
+
+Translate each resource into a CR carrying
+`netbird.weebo.io/import-pending: "<id>"`. Match the names
+(`displayName`, or `metadata.name` by default) and every field Terraform
+sets: what differs is reported by the dry run as drift the first
+reconcile would correct.
+
+```yaml
+apiVersion: netbird.weebo.io/v1alpha1
+kind: NetbirdPolicy
+metadata:
+  name: rift-ci-s3
+  namespace: s3
+  annotations:
+    netbird.weebo.io/import-pending: "d3kq0ab49sqg00dblgt0"
+spec:
+  displayName: Rift CI to S3
+  deletionPolicy: Orphan      # while migrating: a mistake removes the CR, not the policy
+  rules:
+    - name: rift-ci-s3
+      protocol: Tcp
+      ports: ["9000"]
+      sources: [{ name: rift-ci }]
+      destinations: [{ name: rift-s3 }]
+```
+
+Apply them. While annotated, the operator doesn't touch them.
+
+</Step>
+<Step>
+
+### Dry run, then import
+
+```bash
+weebo-netbird-importer --dry-run
+weebo-netbird-importer
+```
+
+The dry run reports, per CR, the drift its first reconcile would write.
+Fix the CR until it reports none you didn't intend. The import seeds
+`status.remoteId` and lifts the annotation; remove the annotation from
+your manifests too.
+
+</Step>
+<Step>
+
+### Wait for Ready with no remote write
+
+```bash
+kubectl -n s3 get netbirdpolicies
+kubectl -n s3 get events --field-selector reason=DriftCorrected
+```
+
+`Ready: True`, no `Created` Event, and no `DriftCorrected` you didn't
+expect (or a flat `weebo_netbird_remote_writes_total`). A `Created` Event
+means a CR wasn't bound: fix it before going on.
+
+</Step>
+<Step>
+
+### Make Terraform forget them
+
+```bash
+terraform state rm 'netbird_policy.rift_ci_s3'
+```
+
+Then delete the resource from the `.tf` files and check
+`terraform plan` shows no change for NetBird. Only now is the operator
+the sole manager; switch `deletionPolicy` back to `Delete` where you want
+it.
+
+</Step>
+</Steps>
+
+Rollback, until the `state rm`: delete the CR with
+`deletionPolicy: Orphan` (or annotate `netbird.weebo.io/force-orphan:
+"true"`), and Terraform still owns the object. After it: `terraform
+import` by id (keep the id table).
+
+## Setup keys
+
+The importer keeps each key's current value — no new key, no peer to
+re-register, no CI secret to update — and checks every target holds that
+key (its first 5 characters match NetBird's; `SetupKeyValueMismatch`
+otherwise). See [Importing](/docs/importing#setup-keys-no-rotation).
+
+- The value must already be in each target. With Terraform it usually
+  sits in Vault (`vault_kv_secret_v2`): point `secretTargets` at that
+  path and key.
+- **Vault targets must be on the instance's own mount**
+  (`secretStore.vault.mount`): the importer reads and claims paths there
+  only. A key whose value lives on another mount must be copied first, or
+  imported with `--rotate` (a new key is issued).
+- The path must be one the operator may write: under
+  `<pathPrefix>/<namespace>/`, or opened by `pathGrants`. The importer
+  records the CR as owner of the adopted key only (`owner-keys`), so other
+  keys on the same path stay out of the operator's writes.
+- Remove the `vault_kv_secret_v2` resource from Terraform **with**
+  `state rm`, not by deleting it from the `.tf` alone: a destroy would
+  delete the value the CR now owns.
+- Pass `--vault-jwt-file` with a token of the operator's ServiceAccount
+  (`kubectl create token weebo-netbird -n weebo-netbird > jwt`).
+
+## Account settings and identity providers
+
+- `NetbirdAccountSettings`: the id is the account's (`GET /api/accounts`).
+  Only set the fields you want the operator to own: an unset field is
+  never written. One per instance.
+- `NetbirdIdentityProvider`: NetBird never returns the client secret, so
+  the dry run always reports `clientSecret`; the first reconcile sends
+  the Secret's value once.
+
+## Next
+
+[Verify a release](/docs/guides/verify-release).

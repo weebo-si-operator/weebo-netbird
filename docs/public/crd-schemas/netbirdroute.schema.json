@@ -48,6 +48,7 @@
     },
     "description": {
       "default": "",
+      "description": "Free text shown next to the route.",
       "type": "string"
     },
     "domains": {
@@ -59,6 +60,7 @@
     },
     "enabled": {
       "default": true,
+      "description": "`false` keeps the route but stops pushing it to peers.",
       "type": "boolean"
     },
     "groups": {

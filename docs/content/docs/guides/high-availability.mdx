@@ -1,0 +1,93 @@
+---
+title: High availability & sizing
+description: How the replicas share the work, what keeps the webhook up, and how to size the operator and its load on NetBird.
+---
+
+## How the replicas share the work
+
+The operator runs as a Deployment of identical replicas (`replicaCount`,
+2 by default), each doing two jobs:
+
+| Job | Runs on | Why it matters |
+| --- | --- | --- |
+| Admission webhook (`/validate`, HTTPS) | **Every** replica, behind the `weebo-netbird` Service | With `failurePolicy: Fail`, the admitted kinds can't be created or updated while no replica answers |
+| Reconcilers (every kind) | **Only the leader** | One writer per NetBird object |
+
+The leader holds a `coordination.k8s.io` Lease in the release namespace,
+`weebo-netbird-operator-leader` (`leaderElection.leaseName`). It renews it
+every 5 s; the Lease expires 15 s after the last renewal and another
+replica takes over. A leader that may have lost the Lease exits (its pod
+restarts as a standby), so two leaders never reconcile at once. Keep the
+Lease name across upgrades: renaming it during a rollout lets an old and a
+new replica both lead.
+
+More replicas therefore add **webhook** availability, not reconcile
+throughput. Two is right for almost every cluster; three spreads the
+webhook over three zones.
+
+## What keeps it available
+
+| Mechanism | Default | Notes |
+| --- | --- | --- |
+| `replicaCount` | `2` | One replica means no webhook while it restarts |
+| PodDisruptionBudget | `minAvailable: 1` | Rendered with 2+ replicas only (with one it would block every drain) |
+| Topology spread | soft, per node | `topologySpreadConstraints` replaces it, e.g. per zone |
+| `priorityClassName` | none | Give it a class above ordinary workloads: the webhook gates writes |
+| Startup probe | `/readyz`, up to 120 s | Covers the certificate load |
+| Readiness probe | `/readyz` every 10 s | A replica that can't answer admissions leaves the Service |
+| Liveness probe | `/livez` every 20 s, 3 failures | Fails when the leader's controllers stop making progress: the wedged leader restarts, another takes over |
+
+```yaml
+replicaCount: 3
+priorityClassName: system-cluster-critical   # or your own class
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: topology.kubernetes.io/zone
+    whenUnsatisfiable: DoNotSchedule
+```
+
+## Graceful shutdown
+
+On `SIGTERM` a replica keeps serving the webhook for
+`shutdown.drainSeconds` (5 s) while its endpoint is removed, then stops
+its reconcilers, letting in-flight reconciles finish, and releases the
+Lease. `shutdown.terminationGracePeriodSeconds` is 60 s: NetBird
+reconciles are short API calls. `shutdown.preStopSleepSeconds` adds a
+native `preStop: sleep` (the images have no shell) when a load balancer or
+mesh needs longer to stop sending traffic.
+
+## Sizing
+
+The operator caches every CR of its eleven kinds cluster-wide. It never
+lists or watches Secrets (it reads them by name), so their number doesn't
+matter.
+
+| Size | CRs | Suggested resources |
+| --- | --- | --- |
+| Small | up to ~500 | the defaults: requests `50m` / `64Mi`, limit `256Mi` |
+| Medium | ~500 to 5 000 | requests `100m` / `128Mi`, limit `512Mi` |
+| Large | more | measure, starting from `200m` / `256Mi`, limit `1Gi` |
+
+These are starting points, not measurements: check
+`kubectl top pod -n weebo-netbird` after the first full resync. There is
+deliberately **no CPU limit**: throttling slows admission answers, and a
+slow webhook (`webhook.timeoutSeconds`, 5 s) fails writes. `workerThreads`
+(4) is the tokio worker count, not one per core: reconciles wait on the
+network.
+
+## Load on NetBird
+
+Every CR is reconciled again about every 5 minutes (±20 %) to catch drift,
+and on every change. Each pass reads the object back and writes only what
+differs. `reconcileConcurrency` (4) bounds the reconciles running at once
+per kind, which spreads the startup sweep and a `NetbirdNamespacePolicy`
+change (which re-checks every namespaced CR).
+
+NetBird's API rate limiting is off by default. If you enable it
+(`NB_API_RATE_LIMITING_*` on the management server), the operator's PAT
+can be limited: CRs report `RateLimited` and retry with a backoff. Raise
+the limit rather than adding replicas — only the leader calls NetBird.
+
+## Next
+
+[Security model](/docs/guides/security).

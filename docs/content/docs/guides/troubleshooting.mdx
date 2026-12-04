@@ -1,0 +1,124 @@
+---
+title: Troubleshooting
+description: What a Ready False means, by reason code, and what to do when the webhook is down or nothing reconciles.
+---
+
+Start with the CR's `Ready` condition:
+
+```bash
+kubectl -n team-a get netbirdpolicy rift-ci-s3 \
+  -o jsonpath='{.status.conditions[?(@.type=="Ready")].reason}: {.status.conditions[?(@.type=="Ready")].message}'
+kubectl get events -A --field-selector reason=TokenRejected
+```
+
+Every code is listed in [Reason codes](/docs/reference/reason-codes).
+The common ones, grouped by where the problem is:
+
+## The instance
+
+Every CR bound to an instance shows `InstanceNotReady` while the
+instance isn't `Ready`: fix the instance first, the rest follows.
+
+| Reason | Cause | What to do |
+| --- | --- | --- |
+| `NetbirdUnavailable` | Network error, timeout, 502/503/504 | Is NetBird up? Is `spec.url` right (the API is `<url>/api`)? A `networkPolicy.egress` without an `egress.netbird` rule blocks it; a TLS error means a private CA: set `tls.caSecretRef` |
+| `TokenRejected` | NetBird answered 401/403 | The PAT was revoked or expired, or a GitOps tool re-wrote an old one into the Secret after a rotation. Create a new PAT for `weebo-netbird-operator` and write it into the Secret ([Install](/docs/guides/install#the-operators-token)) |
+| `TokenSecretMissing` | The `tokenSecretRef` Secret or key is missing | Create it, or fix the reference |
+| `TokenSecretNotAllowed` | A `NetbirdLocalInstance`'s token Secret lacks the label | `kubectl label secret <name> netbird.weebo.io/instance-token=true` |
+| `UnsupportedNetbirdVersion` | NetBird runs a version outside 0.84.x | Roll NetBird back to 0.84.x, or wait for an operator release supporting the new minor ([Operations](/docs/guides/operations#netbird-server-upgrades)) |
+| `RateLimited` | NetBird answered 429 | Retried with a backoff; raise `NB_API_RATE_LIMITING_*` on the server |
+| `TokenExpiringSoon` (advisory) | Expiry within 14 days and renewal failed or is off | Read the instance's `Ready` message (it says why the renewal failed: no service user `weebo-netbird-operator`, token not one of its own…) or renew by hand |
+
+## Binding to an instance
+
+| Reason | What to do |
+| --- | --- |
+| `InstanceNotFound` | Create the instance, or fix `spec.instanceRef` |
+| `InstanceAmbiguous` | Several instances could serve the CR: set `instanceRef` |
+| `InstanceNotAllowed` | A `NetbirdLocalInstance` of another namespace that doesn't list this one in `sharedWith` |
+| `InstanceBindingChanged` | `instanceRef` now names another instance than `status.instance`: a CR never moves. Delete it (with `deletionPolicy: Orphan` if the object must stay) and re-create it |
+
+## The allow-list and references
+
+| Reason | What to do |
+| --- | --- |
+| `NamespaceNotAllowed` | No `NetbirdNamespacePolicy` rule allows this kind in this namespace |
+| `GroupNotAllowed` | The kind is allowed, but not one of the groups (or single peers) the CR uses: extend `allowedGroups`/`allowedPeers`, or use an allowed group |
+| `GroupNotFound` | An `{external: …}` group doesn't exist yet (JWT groups appear at the first login of a member). Retried |
+| `GroupAmbiguous` | Two NetBird groups carry that name (possible after a rename): rename one, or reference a `NetbirdGroup` |
+| `PeerNotFound` / `PeerAmbiguous` | A `peer` names no peer, or several: fix the name, or rename the duplicate in NetBird |
+| `ReferenceNotReady` | A referenced `NetbirdGroup`, `NetbirdNetwork` or Secret is missing, not `Ready`, or bound to another instance: fix it first |
+
+## The remote object
+
+| Reason | What to do |
+| --- | --- |
+| `NetbirdObjectAlreadyExists` | NetBird already has a group or nameserver group of that name, which the CR didn't create. The operator never adopts by name: pick another name, or [import](/docs/importing) the existing object. After a cluster rebuild, see [Backup & disaster recovery](/docs/guides/backup) |
+| `RemoteObjectClaimed` | The importer was asked to bind a CR to an object another CR already owns |
+| `RemoteError` | NetBird refused the write (400/422) or failed: its message says why |
+| `AccountSettingsConflict` | A second `NetbirdAccountSettings` for the same instance: keep one (the oldest wins) |
+| `GroupInUse` | Deleting a group something still uses: remove the user (route, policy, setup key…); retried |
+| `InvalidSpec` | The spec can't be applied (a bad CIDR, ports with protocol `All`…): fix the spec |
+
+## Setup keys
+
+| Reason | What to do |
+| --- | --- |
+| `DisruptiveUpdateRefused` | The change needs a new key: annotate `netbird.weebo.io/allow-disruptive-update: "true"` ([Operations](/docs/guides/operations#disruptive-setup-key-changes)) |
+| `SecretTargetFailed` | A target couldn't be written: a Secret another owner holds, a Vault path outside `<pathPrefix>/<namespace>/`, Vault unreachable or its policy too narrow |
+| `SetupKeyValueMismatch` | A target holds a value that isn't this key (swapped paths, wrong id at import). Nothing is rotated on its own: fix the target, or set a new `netbird.weebo.io/rotate-secret` nonce to issue a new key |
+
+## The webhook is down
+
+Creating or updating an admitted kind fails with
+`failed calling webhook "validate.netbird.weebo.io"`. Deletes are not
+affected.
+
+```bash
+kubectl -n weebo-netbird get pods,endpoints
+kubectl -n weebo-netbird get certificate,secret | grep webhook
+kubectl get validatingwebhookconfiguration weebo-netbird \
+  -o jsonpath='{.webhooks[0].clientConfig.caBundle}' | base64 -d | openssl x509 -noout -subject -enddate
+```
+
+- No ready endpoint: the readiness probe fails, usually a missing
+  certificate (cert-manager `Certificate` not `Ready`) or unschedulable
+  pods.
+- Empty `caBundle`: cert-manager's CA injector hasn't filled it.
+- `context deadline exceeded` with ready pods: a NetworkPolicy, or a
+  firewall between a private control plane and the nodes on port 8443.
+
+In an emergency, `kubectl patch validatingwebhookconfiguration
+weebo-netbird --type json -p '[{"op":"replace","path":"/webhooks/0/failurePolicy","value":"Ignore"}]'`
+lets writes through (the reconcilers still enforce the allow-list); put
+`Fail` back (a `helm upgrade` does) as soon as it is fixed.
+
+## Nothing reconciles
+
+```bash
+kubectl -n weebo-netbird get lease weebo-netbird-operator-leader -o yaml
+kubectl -n weebo-netbird logs <leader-pod> --tail=200
+```
+
+- No holder: a replica takes an expired Lease within 15 s; if none does,
+  look for RBAC errors on `leases`.
+- The leader restarts in a loop: `/livez` fails when its controllers stop
+  making progress; the logs say which.
+- One CR never moves: is it paused? `kubectl get … -o
+  jsonpath='{.metadata.annotations}'` — a `netbird.weebo.io/import-pending`
+  annotation stops every reconcile of it (re-applied by a GitOps tool that
+  still has it in its manifest).
+
+## A CR won't delete
+
+A CR in `Terminating` waits for its finalizer to delete the NetBird
+object; its Events (action `Cleanup`) say why it fails. Fix the cause, or,
+if the object is already gone or must stay, release it without cleanup:
+
+```bash
+kubectl -n team-a annotate netbirdroute exit-node netbird.weebo.io/force-orphan=true
+```
+
+## Next
+
+[Backup & disaster recovery](/docs/guides/backup).

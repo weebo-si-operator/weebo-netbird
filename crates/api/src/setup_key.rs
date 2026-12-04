@@ -34,6 +34,8 @@ pub struct NetbirdSetupKeySpec {
     /// The key's name in NetBird. Default: `metadata.name`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display_name: Option<String>,
+    /// `Reusable` (default): any number of peers, up to `usageLimit`;
+    /// `OneOff`: a single peer.
     #[serde(rename = "type", default)]
     pub key_type: SetupKeyType,
     /// Seconds until the key expires; `0` (default): never. A reusable key

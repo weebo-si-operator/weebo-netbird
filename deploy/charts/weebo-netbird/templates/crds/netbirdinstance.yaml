@@ -271,6 +271,7 @@ spec:
             - url
             type: object
           status:
+            description: What the operator observed and recorded for the object.
             nullable: true
             properties:
               clientSecretHash:
@@ -361,8 +362,10 @@ spec:
                   description: A NetBird id, by the name the CR gives it.
                   properties:
                     id:
+                      description: The remote object's id.
                       type: string
                     name:
+                      description: The name the CR gives it.
                       type: string
                   required:
                   - id
@@ -385,8 +388,10 @@ spec:
                   description: A NetBird id, by the name the CR gives it.
                   properties:
                     id:
+                      description: The remote object's id.
                       type: string
                     name:
+                      description: The name the CR gives it.
                       type: string
                   required:
                   - id

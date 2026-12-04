@@ -48,7 +48,7 @@ spec:
 | [`instanceRef`](#spec.instanceRef) | `object` | no |  | The instance the key lives on. Unset: the only `NetbirdInstance`, else the only `NetbirdLocalInstance` of this namespace. |
 | `revoked` | `boolean` | no | `false` | Revokes the key (peers already registered stay). Can't be undone in place: back to `false` issues a new key. |
 | [`secretTargets`](#spec.secretTargets) | `object[]` | no | `[]` | Where the key's value is written. Unset: a Kubernetes `Secret` (or the instance's default backend) named after the CR. |
-| `type` | `string` | no | `"Reusable"` | Values: `"Reusable"`, `"OneOff"` |
+| `type` | `string` | no | `"Reusable"` | `Reusable` (default): any number of peers, up to `usageLimit`; `OneOff`: a single peer.<br /><br />Values: `"Reusable"`, `"OneOff"` |
 | `usageLimit` | `integer` | no | `0` | How many peers may register with a reusable key; `0`: unlimited.<br /><br />Constraints: `minimum: 0` |
 
 ### `spec.autoGroups[]` [#spec.autoGroups]

@@ -1,0 +1,237 @@
+---
+title: Install
+description: Install the chart, give the operator its NetBird token, connect the first NetbirdInstance, and set up Vault for setup keys.
+---
+
+The operator ships as a Helm chart that installs the CRDs, the operator
+Deployment and its admission webhook. NetBird itself is not part of it:
+keep running your NetBird management server (0.84.x) as you do today.
+
+## Before you begin
+
+- **Kubernetes 1.30+** (the chart refuses older clusters), `kubectl`, and
+  `helm` 3.8+ (OCI charts).
+- **[cert-manager](https://cert-manager.io/docs/installation/)**: it
+  issues the admission webhook's certificate and fills its `caBundle`.
+  Without it, set `webhook.certManager.enabled=false` and provide
+  `webhook.tls.secretName` (a `kubernetes.io/tls` Secret valid for
+  `<fullname>.<namespace>.svc`) and `webhook.caBundle` yourself.
+- **A NetBird management server 0.84.x**, reachable from the operator
+  pods. Any other minor version makes the instance `Ready: False` with
+  `UnsupportedNetbirdVersion` (see
+  [Operations](/docs/guides/operations#netbird-server-upgrades)).
+- An admin account on that NetBird, once, to create the operator's
+  service user.
+
+## Install the chart
+
+```bash
+helm install weebo-netbird oci://ghcr.io/weebo-si-operator/charts/weebo-netbird \
+  --namespace weebo-netbird --create-namespace --version X.Y.Z
+```
+
+Versions are on the
+[releases page](https://github.com/weebo-si-operator/weebo-netbird/releases);
+every image and chart is signed, see
+[Verify a release](/docs/guides/verify-release). Then:
+
+```bash
+kubectl -n weebo-netbird get pods
+kubectl get crd | grep netbird.weebo.io
+```
+
+Two `Running` pods and eleven CRDs.
+
+### What gets deployed
+
+| Object | Why |
+| --- | --- |
+| CRDs (11) | The API, templated so `helm upgrade` upgrades them; `helm.sh/resource-policy: keep`, never deleted by Helm. `crds.install=false` to apply the release's `weebo-netbird-crds.yaml` yourself |
+| Deployment (2 replicas) | One leader reconciles, every replica answers the webhook ([High availability & sizing](/docs/guides/high-availability)) |
+| PodDisruptionBudget | `minAvailable: 1`, rendered with 2+ replicas |
+| ValidatingWebhookConfiguration | `validate.netbird.weebo.io` on create/update of the `netbird.weebo.io` kinds ([Security model](/docs/guides/security#admission-webhook)) |
+| Certificate (+ self-signed Issuer) | The webhook's TLS, reloaded every 60 s. `certManager.createIssuer=false` + `certManager.issuerRef` to use your own issuer |
+| ClusterRole, Role (+ bindings) | The operator's permissions; the Role covers its leader-election Lease |
+| Services `weebo-netbird`, `weebo-netbird-metrics` | The webhook (HTTPS) and Prometheus metrics (port 9090) |
+| ConfigMap `weebo-netbird-argocd-health` | An Argo CD health check for the kinds |
+| Optional: ServiceMonitor, PrometheusRule, NetworkPolicy | [Monitoring](/docs/guides/monitoring), [Security model](/docs/guides/security#network-policy) |
+
+`helm show values oci://ghcr.io/weebo-si-operator/charts/weebo-netbird`
+prints every value with its comment; they are validated by
+`values.schema.json`, so a typo fails the install.
+
+## The operator's token
+
+The operator calls NetBird's REST API with a **personal access token
+(PAT) of an admin service user**. NetBird has no finer API role: this
+token can change everything in the account, so treat it like a root
+credential.
+
+<Steps>
+<Step>
+
+### Create the service user `weebo-netbird-operator`
+
+With an admin's token (from the dashboard, or the PAT `/api/setup`
+returned when the server was set up):
+
+```bash
+NB=https://netbird.example.com
+curl -sX POST "$NB/api/users" -H "Authorization: Token $ADMIN_PAT" \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"weebo-netbird-operator","role":"admin","is_service_user":true,"auto_groups":[]}'
+```
+
+Note the `id` of the answer. The name matters: `tokenRotation.serviceUser`
+defaults to `weebo-netbird-operator`, and the operator renews only tokens
+of that user.
+
+</Step>
+<Step>
+
+### Create its first PAT, by hand
+
+```bash
+curl -sX POST "$NB/api/users/$USER_ID/tokens" -H "Authorization: Token $ADMIN_PAT" \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"weebo-netbird-operator","expires_in":365}'
+```
+
+`plain_token` (`nbp_…`) is shown once.
+
+</Step>
+<Step>
+
+### Put it in the token Secret
+
+```bash
+kubectl -n weebo-netbird create secret generic netbird-operator-token \
+  --from-literal=token='nbp_…'
+```
+
+Create it once, by hand: with token rotation on (the default), the
+operator **rewrites this Secret** with every new token. Don't let Argo CD,
+Flux or an ExternalSecret manage it — they would put back a token the
+operator already deleted (see
+[Operations](/docs/guides/operations#token-rotation)).
+
+</Step>
+</Steps>
+
+## The first NetbirdInstance
+
+```yaml
+apiVersion: netbird.weebo.io/v1alpha1
+kind: NetbirdInstance
+metadata:
+  name: main
+spec:
+  url: https://netbird.example.com
+  tokenSecretRef: { namespace: weebo-netbird, name: netbird-operator-token, key: token }
+  # tokenRotation: { enabled: true, renewBefore: 720h, serviceUser: weebo-netbird-operator }   # the defaults
+  # tls:
+  #   caSecretRef: { namespace: weebo-netbird, name: netbird-ca, key: ca.crt }   # a private CA
+```
+
+```bash
+kubectl get netbirdinstances
+```
+
+`Ready: True` and a `Version` column once NetBird answers with a
+supported version and accepts the token. `status.token` shows the id and
+expiry of the token in use. If not, the reason is in
+[Troubleshooting](/docs/guides/troubleshooting).
+
+A namespace that brings its own NetBird uses a `NetbirdLocalInstance`
+instead (`spec.external.url`, `spec.external.tokenSecretRef` in that
+namespace): its token Secret must carry the label
+`netbird.weebo.io/instance-token: "true"`, and its setup keys are written
+to Kubernetes Secrets only.
+
+## Vault for setup keys
+
+By default a `NetbirdSetupKey` writes its value to a Kubernetes Secret.
+To write to Vault (KV v2) instead, give the instance a `secretStore`; the
+operator logs in with its own ServiceAccount token (Kubernetes auth).
+
+```bash
+vault policy write weebo-netbird - <<'EOF'
+path "secret/data/weebo-netbird/*"     { capabilities = ["create", "read", "update", "delete"] }
+path "secret/metadata/weebo-netbird/*" { capabilities = ["create", "read", "update", "delete"] }
+EOF
+
+vault write auth/kubernetes/role/weebo-netbird \
+  bound_service_account_names=weebo-netbird \
+  bound_service_account_namespaces=weebo-netbird \
+  token_policies=weebo-netbird
+```
+
+```yaml
+spec:
+  secretStore:
+    backend: vault          # the implicit target (a key listing no secretTargets) goes to Vault
+    vault:
+      address: https://vault.example.com:8200
+      mount: secret
+      kubernetesAuthRole: weebo-netbird
+      # pathPrefix: weebo-netbird      # default: targets live under <pathPrefix>/<namespace>/
+      # kubernetesAuthMount: kubernetes
+      # caSecretRef: { namespace: weebo-netbird, name: vault-ca, key: ca.crt }
+```
+
+- `metadata/*` holds the owner the operator records on every path it
+  writes (`custom_metadata`): without `read` there, ownership isn't
+  checked; without `delete`, a deleted key leaves its older versions.
+- A target's `path` must stay under `<pathPrefix>/<namespace>/` of the
+  CR's namespace, unless `pathGrants` opens other paths to a namespace.
+  The Vault policy above stays the hard bound: grant it the same paths,
+  not the whole mount.
+- A path outside the subtree is refused at `kubectl apply` and by the
+  reconciler (`SecretTargetFailed`).
+
+## Network policy
+
+`networkPolicy.enabled=true` restricts ingress to the webhook and metrics
+ports. With `networkPolicy.egress.enabled=true`, egress is denied except
+what you list, and **you must list NetBird**, or every instance goes
+`Ready: False` with `NetbirdUnavailable`:
+
+```yaml
+networkPolicy:
+  enabled: true
+  egress:
+    enabled: true
+    apiServer:
+      to: [{ ipBlock: { cidr: 10.0.0.1/32 } }]   # kubectl get endpoints kubernetes
+    netbird:
+      - to:
+          - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: netbird } }
+        ports: [{ port: 443, protocol: TCP }]   # the management API's port
+    vault:
+      - to: [{ ipBlock: { cidr: 192.0.2.20/32 } }]
+        ports: [{ port: 8200, protocol: TCP }]
+```
+
+A NetBird outside the cluster is an `ipBlock` (or, with
+`networkPolicy.kind: CiliumNetworkPolicy`, a `toFQDNs` rule). On Cilium
+use that kind anyway: an `ipBlock` never selects the API server there.
+See [Security model](/docs/guides/security#network-policy).
+
+## Upgrade and uninstall
+
+```bash
+helm upgrade weebo-netbird oci://ghcr.io/weebo-si-operator/charts/weebo-netbird \
+  --namespace weebo-netbird --version X.Y.Z
+```
+
+The CRDs are upgraded with the chart. Read the release notes first.
+
+`helm uninstall weebo-netbird -n weebo-netbird` removes the operator and
+keeps the CRDs and your CRs: nothing in NetBird is touched. Deleting the
+CRDs deletes every CR **and**, through the finalizers of a running
+operator, every NetBird object whose CR has `deletionPolicy: Delete` (the
+default) — see [Operations](/docs/guides/operations#deletion).
+
+## Next
+
+[Operations](/docs/guides/operations).

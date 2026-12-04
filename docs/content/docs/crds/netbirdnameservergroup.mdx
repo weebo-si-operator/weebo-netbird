@@ -34,10 +34,10 @@ spec:
 | Field | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `deletionPolicy` | `string` | no | `"Delete"` | What happens to the NetBird object when its CR is deleted.<br /><br />Values: `"Delete"`, `"Orphan"` |
-| `description` | `string` | no | `""` |  |
+| `description` | `string` | no | `""` | Free text shown next to the nameserver group. |
 | `displayName` | `string` | no |  | The name in NetBird (unique, case-insensitive). Default: `metadata.name`. |
 | `domains` | `string[]` | no |  | Serves these domains only. |
-| `enabled` | `boolean` | no | `true` |  |
+| `enabled` | `boolean` | no | `true` | `false` keeps the nameserver group but stops pushing it to peers. |
 | [`groups`](#spec.groups) | `object[]` | yes |  | The groups whose peers use these nameservers.<br /><br />Constraints: `minItems: 1` |
 | [`instanceRef`](#spec.instanceRef) | `object` | no |  | The instance this object lives on. Without `kind`, the instance is found by name: a cluster-wide operator looks for a cluster-scoped instance first, then for a local instance in this object's namespace; an operator limited to one namespace only uses local instances of the object's namespace. |
 | [`nameservers`](#spec.nameservers) | `object[]` | yes |  | Asked in order.<br /><br />Constraints: `minItems: 1`, `maxItems: 3` |
@@ -77,7 +77,7 @@ spec:
 | --- | --- | --- | --- | --- |
 | `ip` | `string` | yes |  | An IPv4 or IPv6 address. |
 | `nsType` | `string` | no | `"Udp"` | `Udp`, the only type NetBird knows.<br /><br />Values: `"Udp"` |
-| `port` | `integer` | no | `53` | Constraints: `minimum: 1`, `maximum: 65535` |
+| `port` | `integer` | no | `53` | The DNS port (default 53).<br /><br />Constraints: `minimum: 1`, `maximum: 65535` |
 
 ## Build a manifest
 

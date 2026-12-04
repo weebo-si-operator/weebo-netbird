@@ -1,0 +1,152 @@
+---
+title: Operations
+description: Runbook — token rotation, deletion policies and GitOps prunes, pausing a CR, disruptive setup-key changes, NetBird server upgrades, Argo CD.
+---
+
+## Check the status
+
+```bash
+kubectl get netbirdinstances,netbirdgroups,netbirdaccountsettings,netbirdidentityproviders
+kubectl get netbirdsetupkeys,netbirdpolicies,netbirdroutes,netbirdnameservergroups,netbirdnetworks -A
+kubectl -n team-a describe netbirdpolicy rift-ci-s3     # condition + Events
+```
+
+Every kind shares one status: `Ready` with a
+[reason code](/docs/reference/reason-codes), `status.remoteId` (the
+NetBird object this CR owns), `status.instance` (the instance it is bound
+to, for good). A failed reconcile records a `Warning` Event
+([Events](/docs/reference/events)).
+
+## Token rotation
+
+`tokenRotation` is **on by default**. On every instance reconcile the
+operator finds its token among the PATs of `tokenRotation.serviceUser`
+(`weebo-netbird-operator`), and when it expires within
+`tokenRotation.renewBefore` (`720h`, 30 days):
+
+1. creates a new PAT (365 days) on that service user;
+2. writes it into the `tokenSecretRef` Secret (a merge patch of that key);
+3. deletes the old PAT from NetBird, and records `TokenRotated`.
+
+`status.token` shows the id and expiry of the token in use. If the
+renewal fails — or rotation is off — and the token expires within 14 days,
+the instance gets the advisory condition `TokenExpiringSoon` (it stays
+`Ready`). If the service user doesn't exist, or the token in use isn't
+one of its own, rotation is skipped and the `Ready` message says so.
+
+<Callout type="warn">
+While rotation is on, **nothing else may write the token Secret**: no
+GitOps-managed Secret, no ExternalSecret, no SealedSecret re-applied by
+Argo CD. After a rotation they would put back the old PAT, which the
+operator has already deleted from NetBird: every instance then fails with
+`TokenRejected`. Create the Secret once by hand (and back it up, see
+[Backup](/docs/guides/backup#what-to-back-up)). If a third party must own
+the Secret, set `tokenRotation.enabled: false` and rotate the PAT there,
+before it expires.
+</Callout>
+
+Rotating the token by hand: create a new PAT for `weebo-netbird-operator`
+and write it into the Secret. It is read on every reconcile, so no restart
+is needed; delete the old PAT in NetBird afterwards.
+
+## Deletion
+
+`spec.deletionPolicy` is **`Delete` by default on every kind** that has
+one (`NetbirdAccountSettings` has none: deleting it leaves the settings).
+Deleting the CR deletes the NetBird object — and a setup key's value from
+its targets.
+
+| Policy | What the finalizer does |
+| --- | --- |
+| `Delete` (default) | Deletes the NetBird object: a policy stops allowing traffic, a route stops routing, a setup key stops registering peers (registered peers stay) |
+| `Orphan` | Leaves the NetBird object in place, only drops the CR |
+
+This matters on a VPN. **A GitOps prune or a namespace deletion removes
+live access policies and routes**: an Argo CD application with
+`prune: true` losing a manifest (a bad merge, a moved path), or
+`kubectl delete namespace team-a`, deletes every `NetbirdPolicy`,
+`NetbirdRoute` and `NetbirdNetwork` of that namespace in NetBird within
+seconds. Where that would cut people off, use `Orphan`:
+
+```yaml
+spec:
+  deletionPolicy: Orphan
+```
+
+or keep Argo CD from pruning them
+(`argocd.argoproj.io/sync-options: Prune=false` on the object).
+
+A `NetbirdGroup` still used by something in NetBird can't be deleted: the
+finalizer retries with `GroupInUse` until it is released. A cleanup that
+fails (instance unreachable, token refused) keeps the CR in `Terminating`
+and records a `Warning` Event with action `Cleanup`. A `NetbirdInstance`
+has no finalizer: delete the CRs bound to it **before** the instance,
+or their cleanup has nothing to talk to. To release a CR whose cleanup
+can't succeed any more, without touching NetBird or its targets:
+
+```bash
+kubectl -n team-a annotate netbirdpolicy rift-ci-s3 netbird.weebo.io/force-orphan=true
+```
+
+## Pausing a CR
+
+A CR annotated `netbird.weebo.io/import-pending` is left alone by the
+operator: no reconcile, no write. It is how the
+[importer](/docs/importing) holds a CR before binding it, and you can use
+it to freeze one:
+
+```bash
+kubectl -n team-a annotate netbirdroute exit-node netbird.weebo.io/import-pending=paused
+# …later
+kubectl -n team-a annotate netbirdroute exit-node netbird.weebo.io/import-pending-
+```
+
+The value is read as a NetBird id by the importer only; a paused CR that
+already has `status.remoteId` resumes on that id when the annotation is
+removed. Remove it from your manifests too, or a GitOps sync pauses the CR
+again. Pausing doesn't stop a deletion: a paused CR that holds a
+`status.remoteId` still deletes its object under `deletionPolicy: Delete`.
+
+## Disruptive setup-key changes
+
+NetBird can only change a setup key's `autoGroups` and `revoked` in place.
+Any other change (`type`, `ephemeral`, `expiresIn`, `usageLimit`,
+`allowExtraDnsLabels`, the name, un-revoking) needs a **new key**: refused
+with `DisruptiveUpdateRefused` until you opt in.
+
+```bash
+kubectl -n rift annotate netbirdsetupkey rift-ci netbird.weebo.io/allow-disruptive-update=true
+```
+
+To rotate a key on purpose, change the `netbird.weebo.io/rotate-secret`
+annotation to a new value (any string, e.g. a date). Either way the new
+key is written to every target, then the old one is deleted
+(`SetupKeyRotated`); peers already registered stay, but anything holding
+the old value (a CI secret copied by hand) must be updated.
+
+## NetBird server upgrades
+
+Each operator release supports one NetBird minor: **0.84.x** for v0.1.
+NetBird's API has no stability guarantee, so a new minor is only supported
+after a release of the operator tested against it. On a NetBird `0.85.0`,
+every instance turns `Ready: False` with `UnsupportedNetbirdVersion` and
+nothing is reconciled (nothing is deleted either).
+
+- **Hold NetBird server upgrades to a new minor** (pin the image tag,
+  exclude it from Renovate/automated upgrades) until an operator release
+  lists it.
+- Patch releases (`0.84.2`…) are accepted.
+- The instance's `Version` column (`status.version`) shows what NetBird
+  answers.
+
+## Argo CD
+
+Without a health check Argo CD shows these CRs as *Progressing* forever.
+The chart ships one in the `weebo-netbird-argocd-health` ConfigMap: copy
+its `health.lua` into `argocd-cm`, once per kind, under
+`resource.customizations.health.netbird.weebo.io_<Kind>` (e.g.
+`netbird.weebo.io_NetbirdPolicy`).
+
+## Next
+
+[Monitoring](/docs/guides/monitoring).
