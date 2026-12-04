@@ -458,4 +458,11 @@ mod tests {
         assert_eq!(token_expiry(Some(&status(""))), None);
         assert_eq!(token_expiry(None), None);
     }
+
+    #[test]
+    fn the_api_metric_carries_the_prefix() {
+        assert!(
+            adapters_outbound::metered::REQUESTS_METRIC.starts_with(&format!("{METRIC_PREFIX}_"))
+        );
+    }
 }

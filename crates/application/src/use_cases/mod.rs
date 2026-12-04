@@ -22,6 +22,8 @@ pub mod reconcile_setup_key;
 use api::common::{GroupRef, InstanceRef};
 use domain::allow_list::{self, Decision};
 use domain::error::ReasonCode;
+use std::collections::BTreeMap;
+
 use domain::model::{Kind, Object, drift};
 use domain::{Advisory, Drift, Failure, RemoteWrite};
 use serde_json::{Map, Value};
@@ -312,20 +314,87 @@ impl<'e> Groups<'e> {
     }
 }
 
-/// A peer by its NetBird name.
-pub async fn peer_id(env: &Env<'_>, name: &str) -> Result<String, Failure> {
-    let peers = env.gateway.peers().await?;
-    let matching: Vec<&Named> = peers.iter().filter(|p| p.name == name).collect();
-    match matching.as_slice() {
-        [one] => Ok(one.id.clone()),
-        [] => Err(Failure::new(
-            ReasonCode::PeerNotFound,
-            format!("NetBird has no peer named {name:?}"),
-        )),
-        _ => Err(Failure::new(
-            ReasonCode::PeerAmbiguous,
-            format!("NetBird has {} peers named {name:?}", matching.len()),
-        )),
+/// Single peers (a route's, a network router's) by their NetBird name,
+/// pinned to the id each resolved to (`status.peers`): a name that later
+/// resolves to another peer (the intended one removed, a new device with
+/// its hostname) fails `PeerChanged` instead of silently moving the
+/// traffic, unless the CR carries `allow-disruptive-update`.
+pub struct Peers<'e> {
+    env: &'e Env<'e>,
+    pinned: BTreeMap<String, String>,
+    follow: bool,
+    remote: Option<Vec<Named>>,
+    resolved: BTreeMap<String, String>,
+}
+
+impl<'e> Peers<'e> {
+    pub fn new(
+        env: &'e Env<'e>,
+        status: Option<&api::status::Status>,
+        meta: &k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta,
+    ) -> Self {
+        Self {
+            env,
+            pinned: status
+                .iter()
+                .flat_map(|s| &s.peers)
+                .map(|p| (p.name.clone(), p.id.clone()))
+                .collect(),
+            follow: api::ANNOTATIONS.allows_disruptive_update(meta),
+            remote: None,
+            resolved: BTreeMap::new(),
+        }
+    }
+
+    pub async fn id(&mut self, name: &str) -> Result<String, Failure> {
+        if self.remote.is_none() {
+            self.remote = Some(self.env.gateway.peers().await?);
+        }
+        let matching: Vec<&Named> = self
+            .remote
+            .iter()
+            .flatten()
+            .filter(|p| p.name == name)
+            .collect();
+        let id = match matching.as_slice() {
+            [one] => one.id.clone(),
+            [] => {
+                return Err(Failure::new(
+                    ReasonCode::PeerNotFound,
+                    format!("NetBird has no peer named {name:?}"),
+                ));
+            }
+            _ => {
+                return Err(Failure::new(
+                    ReasonCode::PeerAmbiguous,
+                    format!("NetBird has {} peers named {name:?}", matching.len()),
+                ));
+            }
+        };
+        if let Some(was) = self.pinned.get(name)
+            && *was != id
+            && !self.follow
+        {
+            return Err(Failure::new(
+                ReasonCode::PeerChanged,
+                format!(
+                    "peer {name:?} is now {id}, not {was} as recorded in status.peers: \
+                     annotate allow-disruptive-update to route through the new peer"
+                ),
+            ));
+        }
+        self.resolved.insert(name.to_string(), id.clone());
+        Ok(id)
+    }
+
+    /// `status.peers`: the names resolved this pass.
+    pub fn status(&self) -> Value {
+        Value::Array(
+            self.resolved
+                .iter()
+                .map(|(name, id)| serde_json::json!({ "name": name, "id": id }))
+                .collect(),
+        )
     }
 }
 
@@ -348,7 +417,9 @@ pub async fn sync_own(
     sync_own_or_create(env, kind, remote_id, desired, desired).await
 }
 
-/// [`sync_or_create`] for the CR's own object, recording a created id.
+/// [`sync_or_create`] for the CR's own object, recording a created id. A
+/// creation whose answer was lost is checked against NetBird (see
+/// [`lost_create`]).
 pub async fn sync_own_or_create(
     env: &Env<'_>,
     kind: &Kind,
@@ -356,11 +427,77 @@ pub async fn sync_own_or_create(
     desired: &Object,
     created: &Object,
 ) -> Result<Synced, Failure> {
-    let synced = sync_or_create(env.gateway, kind, remote_id, desired, created).await?;
-    if synced.write == Some(RemoteWrite::Created) {
-        record_id(env, &synced.id).await?;
+    if let Some((id, remote)) = recorded_object(env.gateway, kind, remote_id).await? {
+        return correct(env.gateway, kind, id, desired, &remote).await;
     }
-    Ok(synced)
+    let new = match env.gateway.create(kind, created).await {
+        Ok(new) => new,
+        Err(e @ GatewayError::Unavailable(_)) => {
+            return Err(lost_create(env, kind, created, e).await);
+        }
+        Err(e) => return Err(e.into()),
+    };
+    record_id(env, &new.id).await?;
+    Ok(Synced {
+        id: new.id,
+        write: Some(RemoteWrite::Created),
+        drift: Drift::default(),
+    })
+}
+
+/// The CRD whose status records objects of `kind` (claims are kept for).
+fn crd_of(kind: &Kind) -> Option<&'static str> {
+    Some(match kind {
+        Kind::Group => "NetbirdGroup",
+        Kind::SetupKey => "NetbirdSetupKey",
+        Kind::Policy => "NetbirdPolicy",
+        Kind::Route => "NetbirdRoute",
+        Kind::NameserverGroup => "NetbirdNameserverGroup",
+        Kind::Network => "NetbirdNetwork",
+        Kind::IdentityProvider => "NetbirdIdentityProvider",
+        Kind::NetworkResource { .. } | Kind::NetworkRouter { .. } => return None,
+    })
+}
+
+/// A creation that got no answer may still have been committed: an object
+/// of that exact name no CR records is reported by id (`CreateUnconfirmed`),
+/// never adopted (D5). Otherwise, or when NetBird can't be read either,
+/// the original failure.
+async fn lost_create(env: &Env<'_>, kind: &Kind, object: &Object, err: GatewayError) -> Failure {
+    let (Some(name), Some(crd)) = (object.name(), crd_of(kind)) else {
+        return err.into();
+    };
+    // shortcut: reads every object of the kind, one call each (a rare
+    // path); give the gateway a list with names if kinds grow large.
+    let Ok(ids) = env.gateway.ids(kind).await else {
+        return err.into();
+    };
+    for id in ids {
+        let Ok(Some(found)) = env.gateway.read(kind, &id).await else {
+            continue;
+        };
+        if found.name() != Some(name) {
+            continue;
+        }
+        let unclaimed = env
+            .cluster
+            .claimants(crd, &id, env.instance)
+            .await
+            .is_ok_and(|c| c.is_empty());
+        if unclaimed {
+            return Failure::new(
+                ReasonCode::CreateUnconfirmed,
+                format!(
+                    "creating {what} {name:?} got no answer ({err}), and NetBird now holds \
+                     {what} {id} of that name that no CR records, probably this attempt's: \
+                     import it (netbird.weebo.io/import-pending: \"{id}\") or delete it, \
+                     else the next pass creates another",
+                    what = kind.name()
+                ),
+            );
+        }
+    }
+    err.into()
 }
 
 /// Records `id` as the CR's `remoteId` (with its instance) right away.
@@ -391,11 +528,7 @@ pub async fn sync_or_create(
     desired: &Object,
     created: &Object,
 ) -> Result<Synced, Failure> {
-    let remote = match remote_id {
-        Some(id) => gateway.read(kind, id).await?.map(|r| (id, r)),
-        None => None,
-    };
-    let Some((id, remote)) = remote else {
+    let Some((id, remote)) = recorded_object(gateway, kind, remote_id).await? else {
         let created = gateway.create(kind, created).await?;
         return Ok(Synced {
             id: created.id,
@@ -403,7 +536,31 @@ pub async fn sync_or_create(
             drift: Drift::default(),
         });
     };
-    let drift = drift(desired, &remote);
+    correct(gateway, kind, id, desired, &remote).await
+}
+
+/// The object `remote_id` names, `None` when none is recorded or it is
+/// gone from NetBird.
+async fn recorded_object<'i>(
+    gateway: &dyn RemoteGateway,
+    kind: &Kind,
+    remote_id: Option<&'i str>,
+) -> Result<Option<(&'i str, Object)>, Failure> {
+    Ok(match remote_id {
+        Some(id) => gateway.read(kind, id).await?.map(|r| (id, r)),
+        None => None,
+    })
+}
+
+/// Writes `desired` on `id` when `remote` drifted from it.
+async fn correct(
+    gateway: &dyn RemoteGateway,
+    kind: &Kind,
+    id: &str,
+    desired: &Object,
+    remote: &Object,
+) -> Result<Synced, Failure> {
+    let drift = drift(desired, remote);
     if !drift.is_empty() {
         gateway.update(kind, id, desired).await?;
     }
@@ -565,15 +722,107 @@ mod tests {
         world.gateway.add_peer("p2", "twin");
         world.gateway.add_peer("p3", "twin");
         let env = world.env();
-        assert_eq!(peer_id(&env, "gw").await.unwrap(), "p1");
+        let meta = Default::default();
+        let mut peers = Peers::new(&env, None, &meta);
+        assert_eq!(peers.id("gw").await.unwrap(), "p1");
+        assert_eq!(reason(peers.id("none").await), ReasonCode::PeerNotFound);
+        assert_eq!(reason(peers.id("twin").await), ReasonCode::PeerAmbiguous);
         assert_eq!(
-            reason(peer_id(&env, "none").await),
-            ReasonCode::PeerNotFound
+            peers.status(),
+            serde_json::json!([{"name": "gw", "id": "p1"}])
         );
+    }
+
+    #[tokio::test]
+    async fn a_peer_replaced_under_its_name_is_not_followed() {
+        let world = World::default();
+        world.gateway.add_peer("p9", "gw");
+        let env = world.env();
+        let status = api::status::Status {
+            peers: vec![api::status::NamedId {
+                name: "gw".into(),
+                id: "p1".into(),
+            }],
+            ..Default::default()
+        };
+        let meta = Default::default();
+        let e = Peers::new(&env, Some(&status), &meta)
+            .id("gw")
+            .await
+            .unwrap_err();
+        assert_eq!(e.reason, ReasonCode::PeerChanged);
+        assert!(
+            e.message.contains("p9") && e.message.contains("p1"),
+            "{}",
+            e.message
+        );
+
+        let meta = k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta {
+            annotations: Some(
+                [(
+                    api::ANNOTATIONS.key("allow-disruptive-update"),
+                    "true".to_string(),
+                )]
+                .into(),
+            ),
+            ..Default::default()
+        };
+        let mut peers = Peers::new(&env, Some(&status), &meta);
+        assert_eq!(peers.id("gw").await.unwrap(), "p9");
         assert_eq!(
-            reason(peer_id(&env, "twin").await),
-            ReasonCode::PeerAmbiguous
+            peers.status(),
+            serde_json::json!([{"name": "gw", "id": "p9"}])
         );
+    }
+
+    #[tokio::test]
+    async fn a_lost_create_names_what_netbird_now_holds() {
+        let policy = Object::Policy(domain::model::Policy {
+            name: "ops".into(),
+            description: String::new(),
+            enabled: true,
+            rules: vec![],
+        });
+        let world = World::default();
+        world.gateway.lose_answers(true);
+        let e = sync_own(&world.env(), &Kind::Policy, None, &policy)
+            .await
+            .unwrap_err();
+        assert_eq!(e.reason, ReasonCode::CreateUnconfirmed);
+        assert!(e.message.contains("policy 1 "), "{}", e.message);
+        // Never adopted: nothing recorded.
+        assert!(world.status.0.lock().unwrap().is_empty());
+
+        // Another CR's object of that name: the plain failure.
+        let world = World::default();
+        world
+            .cluster
+            .add_claim("NetbirdPolicy", "1", "NetbirdPolicy/vpn/ops");
+        world.gateway.lose_answers(true);
+        let e = sync_own(&world.env(), &Kind::Policy, None, &policy)
+            .await
+            .unwrap_err();
+        assert_eq!(e.reason, ReasonCode::NetbirdUnavailable);
+        // A kind without a name: the plain failure too.
+        let route = domain::model::Route {
+            description: String::new(),
+            network_id: "lan".into(),
+            enabled: true,
+            peer: String::new(),
+            peer_groups: vec!["g".into()],
+            network: "10.0.0.0/24".into(),
+            domains: vec![],
+            metric: 9999,
+            masquerade: false,
+            groups: vec!["g".into()],
+            access_control_groups: vec![],
+            keep_route: false,
+            skip_auto_apply: false,
+        };
+        let e = sync_own(&world.env(), &Kind::Route, None, &Object::Route(route))
+            .await
+            .unwrap_err();
+        assert_eq!(e.reason, ReasonCode::NetbirdUnavailable);
     }
 
     #[tokio::test]

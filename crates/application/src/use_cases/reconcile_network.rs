@@ -9,13 +9,13 @@ use std::collections::BTreeMap;
 use api::network::NetbirdNetwork;
 use api::status::NamedId;
 use domain::allow_list;
-use domain::model::{Kind, Network, NetworkResource, NetworkRouter, Object};
+use domain::model::{Kind, Network, NetworkResource, NetworkRouter, Object, canonical_address};
 use domain::{Drift, Failure, RemoteWrite};
 
 use super::admission::{check_network, groups_of_network, peers_of_network};
 use super::{
-    Env, Groups, Outcome, Reconcile, cleanup_one, delete, enforce, instance_ready, invalid,
-    namespace_of, peer_id, policy_names, recorded_id, sync, sync_own,
+    Env, Groups, Outcome, Peers, Reconcile, cleanup_one, delete, enforce, instance_ready, invalid,
+    namespace_of, policy_names, recorded_id, sync, sync_own,
 };
 
 /// What the network and its parts ended on, kept on a failure too: the
@@ -28,6 +28,8 @@ struct Parts {
     id: Option<String>,
     resources: Option<Vec<NamedId>>,
     routers: Option<Vec<NamedId>>,
+    /// `status.peers`, once every router's peer resolved.
+    peers: Option<serde_json::Value>,
 }
 
 impl Parts {
@@ -49,7 +51,10 @@ impl Parts {
                 outcome = outcome.field(field, serde_json::to_value(list).unwrap_or_default());
             }
         }
-        outcome
+        match self.peers {
+            Some(peers) => outcome.field("peers", peers),
+            None => outcome,
+        }
     }
 }
 
@@ -96,6 +101,7 @@ async fn sync_all(cr: &NetbirdNetwork, env: &Env<'_>, parts: &mut Parts) -> Resu
         parts.routers = Some(Vec::new());
     }
     let mut groups = Groups::new(env);
+    let mut peers = Peers::new(env, cr.status.as_ref(), &cr.metadata);
 
     let resource_kind = Kind::NetworkResource {
         network: id.clone(),
@@ -106,7 +112,7 @@ async fn sync_all(cr: &NetbirdNetwork, env: &Env<'_>, parts: &mut Parts) -> Resu
         let desired = NetworkResource {
             name: r.name.clone(),
             description: r.description.clone(),
-            address: r.address.clone(),
+            address: canonical_address(&r.address),
             enabled: r.enabled,
             groups: groups.ids(&r.groups).await?,
         };
@@ -144,7 +150,7 @@ async fn sync_all(cr: &NetbirdNetwork, env: &Env<'_>, parts: &mut Parts) -> Resu
     for (i, r) in s.routers.iter().enumerate() {
         let key = r.key(i);
         let peer = match &r.peer {
-            Some(name) => peer_id(env, name).await?,
+            Some(name) => peers.id(name).await?,
             None => String::new(),
         };
         let desired = NetworkRouter {
@@ -179,6 +185,7 @@ async fn sync_all(cr: &NetbirdNetwork, env: &Env<'_>, parts: &mut Parts) -> Resu
         parts.write = parts.write.or(Some(RemoteWrite::Drift));
     }
     parts.routers = Some(routers);
+    parts.peers = Some(peers.status());
     Ok(())
 }
 

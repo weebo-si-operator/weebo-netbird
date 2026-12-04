@@ -293,6 +293,26 @@ spec:
                 format: int64
                 nullable: true
                 type: integer
+              peers:
+                description: |-
+                  A route or a network: the NetBird peer each single `peer`
+                  reference resolved to, by peer name. A name that later resolves to
+                  another peer fails `PeerChanged` unless the CR carries
+                  `allow-disruptive-update`.
+                items:
+                  description: A NetBird id, by the name the CR gives it.
+                  properties:
+                    id:
+                      description: The remote object's id.
+                      type: string
+                    name:
+                      description: The name the CR gives it.
+                      type: string
+                  required:
+                  - id
+                  - name
+                  type: object
+                type: array
               remoteId:
                 description: |-
                   Identifier of the remote object, as NetBird returned it. Its

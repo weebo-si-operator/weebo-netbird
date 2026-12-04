@@ -5,7 +5,7 @@
 use api::account_settings::NetbirdAccountSettings;
 use domain::drift::same_set;
 use domain::error::ReasonCode;
-use domain::model::{AccountSettings, account_drift};
+use domain::model::{AccountSettings, account_drift, canonical_cidr, canonical_domain};
 use domain::{Drift, Failure};
 
 use super::admission::check_account_settings;
@@ -14,8 +14,8 @@ use super::{Env, Groups, Outcome, Reconcile, cluster_failure, instance_ready, in
 pub fn desired(cr: &NetbirdAccountSettings) -> AccountSettings {
     let s = &cr.spec;
     AccountSettings {
-        network_range: s.network_range.clone(),
-        dns_domain: s.dns_domain.clone(),
+        network_range: s.network_range.as_deref().map(canonical_cidr),
+        dns_domain: s.dns_domain.as_deref().map(canonical_domain),
         peer_login_expiration_enabled: s.peer_login_expiration.as_ref().map(|e| e.enabled),
         peer_login_expiration: s.peer_login_expiration.as_ref().and_then(|e| e.duration),
         peer_inactivity_expiration_enabled: s
@@ -130,5 +130,22 @@ mod tests {
             .set_account_settings(vec!["older".into(), "main".into()]);
         let outcome = cr.reconcile(&world.env()).await;
         assert_eq!(outcome.reason(), ReasonCode::AccountSettingsConflict);
+    }
+
+    #[tokio::test]
+    async fn non_canonical_values_are_written_canonical() {
+        let world = World::default();
+        let cr = account_settings(
+            "main",
+            serde_json::json!({"networkRange": "100.64.7.1/16", "dnsDomain": "Weebo.INT."}),
+        );
+        assert_eq!(
+            cr.reconcile(&world.env()).await.reason(),
+            ReasonCode::Reconciled
+        );
+        let stored = world.gateway.account_settings();
+        assert_eq!(stored.network_range.as_deref(), Some("100.64.0.0/16"));
+        assert_eq!(stored.dns_domain.as_deref(), Some("weebo.int"));
+        assert!(cr.reconcile(&world.env()).await.write.is_none());
     }
 }

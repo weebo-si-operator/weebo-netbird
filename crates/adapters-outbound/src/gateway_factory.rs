@@ -3,7 +3,9 @@
 //! the kit's [`Instances`], its token is read fresh from `tokenSecretRef`
 //! (a renewed token takes effect at once, D11) and its CA from
 //! `tls.caSecretRef`. The HTTP client (its connection pool) is kept per
-//! URL, TLS options and CA.
+//! URL, TLS options and CA; the in-flight limit and the rate-limit pause
+//! ([`MeteredGateway`]) per NetBird server ([`server_key`]), whichever
+//! instances reach it.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -18,6 +20,7 @@ use weebo_kit_adapters::{
 };
 use weebo_kit_api::SecretKeyRef;
 
+use crate::metered::{Limiter, MeteredGateway, max_inflight};
 use crate::netbird_gateway::NetbirdGateway;
 
 /// The operator's instances, both kinds: also its `InstanceDirectory`.
@@ -30,6 +33,22 @@ const MAX_HTTP_CLIENTS: usize = 256;
 /// What an HTTP client depends on: the server, `insecureSkipVerify`, the
 /// CA's PEM.
 type HttpKey = (String, bool, Option<Vec<u8>>);
+
+/// A NetBird server's identity: its URL with the scheme and host
+/// lowercased, the default port explicit, no trailing `/`. Two instances
+/// with the same key manage the same objects.
+pub fn server_key(url: &str) -> String {
+    match reqwest::Url::parse(url.trim()) {
+        Ok(u) => format!(
+            "{}://{}:{}{}",
+            u.scheme(),
+            u.host_str().unwrap_or_default(),
+            u.port_or_known_default().unwrap_or_default(),
+            u.path().trim_end_matches('/')
+        ),
+        Err(_) => url.trim().trim_end_matches('/').to_ascii_lowercase(),
+    }
+}
 
 /// Where an instance is reached: its URL, token, TLS options, and whether
 /// it is a local one (its token Secret must then opt in).
@@ -71,6 +90,8 @@ pub struct NetbirdGatewayFactory {
     client: Client,
     instances: Arc<OperatorInstances>,
     http: Mutex<HashMap<HttpKey, reqwest::Client>>,
+    /// One per server key, never dropped: a handful of servers.
+    limiters: Mutex<HashMap<String, Arc<Limiter>>>,
 }
 
 impl NetbirdGatewayFactory {
@@ -79,7 +100,16 @@ impl NetbirdGatewayFactory {
             client,
             instances,
             http: Mutex::default(),
+            limiters: Mutex::default(),
         }
+    }
+
+    fn limiter(&self, url: &str) -> Arc<Limiter> {
+        let mut limiters = self.limiters.lock().unwrap_or_else(PoisonError::into_inner);
+        limiters
+            .entry(server_key(url))
+            .or_insert_with(|| Arc::new(Limiter::new(max_inflight())))
+            .clone()
     }
 
     fn http(
@@ -176,6 +206,28 @@ impl GatewayFactory for NetbirdGatewayFactory {
         let http = self.http(&endpoint.url, &endpoint.tls, ca)?;
         let client = NetbirdClient::new(&endpoint.url, token, http)
             .map_err(GatewayFactoryError::InvalidSpec)?;
-        Ok(Arc::new(NetbirdGateway::new(client)))
+        Ok(Arc::new(MeteredGateway::new(
+            Arc::new(NetbirdGateway::new(client)),
+            self.limiter(&endpoint.url),
+        )))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_server_whatever_the_spelling() {
+        let key = server_key("https://nb.example.com");
+        for same in [
+            "https://NB.example.com/",
+            "https://nb.example.com:443",
+            " https://nb.example.com// ",
+        ] {
+            assert_eq!(server_key(same), key, "{same}");
+        }
+        assert_ne!(server_key("http://nb.example.com"), key);
+        assert_ne!(server_key("https://nb.example.com/other"), key);
     }
 }

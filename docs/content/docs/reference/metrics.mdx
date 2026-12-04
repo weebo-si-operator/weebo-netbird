@@ -21,6 +21,8 @@ description: What the operator exports, the probes it answers, and the settings 
 | `weebo_netbird_remote_writes_total` | counter | `kind`, `cause` (`created`/`drift`/`deleted`) | Writes to the remote system. At rest it stays flat: an object is only written when it differs from its spec |
 | `weebo_netbird_webhook_decisions_total` | counter | `kind`, `result` (`allow`/`deny`) | Admission webhook decisions |
 | `weebo_netbird_leader` | gauge (0/1) | none | `1` on the replica holding the leader lease |
+| `weebo_netbird_netbird_requests_total` | counter | `operation` (the gateway call, e.g. `create`, `update_account`), `result` (`ok`, `not_found`, `conflict`, `refused`, `rejected`, `rate_limited`, `unavailable`, `error`) | NetBird API calls, each attempt counted (a `429` is retried after 1, 2 then 4 s, every call to that server paused meanwhile). At most `WEEBO_NETBIRD_MAX_INFLIGHT` (chart `netbirdMaxInflight`, default 8) run at once per NetBird server |
+| `weebo_netbird_netbird_request_duration_seconds` | histogram | `operation` | NetBird API call duration |
 
 `result` and `reason` come from the reason code the reconcile ended on,
 so the label set stays bounded by the [catalog](/docs/reference/reason-codes).

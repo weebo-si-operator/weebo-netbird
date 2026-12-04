@@ -354,6 +354,73 @@ async fn kube_adapters_read_instances_secrets_and_claims() {
         );
     }
     assert!(reader.claimants("NetbirdUser", "g-1", &nb).await.is_err());
+
+    // Two instances on one NetBird server (`nb` and `vault` share their
+    // URL) own the same objects; `bad-url` is another server.
+    let record = |name: &'static str, id: &'static str, on: &'static str| {
+        let groups = groups.clone();
+        async move {
+            groups
+                .patch_status(
+                    name,
+                    &PatchParams::default(),
+                    &Patch::Merge(json!({"status": {
+                        "remoteId": id,
+                        "instance": serde_json::to_value(BoundInstance::cluster(on)).unwrap(),
+                    }})),
+                )
+                .await
+                .unwrap();
+        }
+    };
+    for name in ["ops", "elsewhere"] {
+        create_cluster::<api::NetbirdGroup>(
+            &client,
+            json!({
+                "apiVersion": "netbird.weebo.io/v1alpha1", "kind": "NetbirdGroup",
+                "metadata": {"name": name}, "spec": {},
+            }),
+        )
+        .await;
+    }
+    record("ops", "g-3", "vault").await;
+    record("elsewhere", "g-4", "bad-url").await;
+    assert_eq!(
+        reader.claimants("NetbirdGroup", "g-3", &nb).await.unwrap(),
+        ["NetbirdGroup/ops"]
+    );
+    assert!(
+        reader
+            .claimants("NetbirdGroup", "g-4", &nb)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let settings: Api<api::NetbirdAccountSettings> = Api::all(client.clone());
+    for (name, on) in [("main", "nb"), ("twin", "vault"), ("other", "bad-url")] {
+        create_cluster::<api::NetbirdAccountSettings>(
+            &client,
+            json!({
+                "apiVersion": "netbird.weebo.io/v1alpha1", "kind": "NetbirdAccountSettings",
+                "metadata": {"name": name}, "spec": {},
+            }),
+        )
+        .await;
+        settings
+            .patch_status(
+                name,
+                &PatchParams::default(),
+                &Patch::Merge(json!({"status": {
+                    "instance": serde_json::to_value(BoundInstance::cluster(on)).unwrap(),
+                }})),
+            )
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        reader.account_settings_on(&nb).await.unwrap(),
+        ["main", "twin"]
+    );
     let admins = reader.group("admins").await.unwrap().unwrap();
     assert_eq!(admins.remote_id.as_deref(), Some("g-1"));
     assert!(!admins.ready);

@@ -43,7 +43,12 @@ All kinds: `deletionPolicy` (`Delete`/`Orphan`), finalizer,
   groups per kind), `import` (the importer's adoption plan), `test_support`
   fakes. Stored values are read back through the kit's `SecretStore::read`.
 - `adapters-outbound`: `NetbirdGateway` (error mapping, read-modify-PUT),
-  `NetbirdGatewayFactory`, `KubeClusterReader`, `NetbirdSecretStoreFactory`.
+  `NetbirdGatewayFactory`, `KubeClusterReader`, `NetbirdSecretStoreFactory`;
+  `MeteredGateway` wraps every gateway: `weebo_netbird_netbird_requests_total
+  {operation,result}` (alert `WeeboNetbirdNetbirdApiErrors`), at most
+  `WEEBO_NETBIRD_MAX_INFLIGHT` (chart `netbirdMaxInflight`, 8) calls per
+  NetBird server, a `429` (no `Retry-After`) pausing that server's calls and
+  retried after 1, 2, 4 s.
 - `adapters-inbound`: generic `kinds::run::<K>` controller, instance and
   namespace-policy controllers, webhook.
 - `operator`: wiring. `crdgen`, `testkit` from the template.
@@ -149,7 +154,8 @@ D27 masked prefix, rate-limit answer, each kind's CRUD.
   `NamespaceNotAllowed`), `GroupAmbiguous`, `GroupInUse`,
   `DisruptiveUpdateRefused`, `SecretTargetFailed`,
   `SetupKeyValueMismatch`, `SetupKeyRotated`, `SetupKeyUnusable`, `TokenRotated`,
-  `InstanceNotReady`, `TokenRotationRefused`, `InsecureConnection`.
+  `InstanceNotReady`, `TokenRotationRefused`, `InsecureConnection`, `PeerChanged`,
+  `CreateUnconfirmed`.
 - **D11 (token)**: without a recorded id, the token in use is the one
   stamped last only when no other token of the service user was used
   within a minute of it (a shared service user: `TokenRotationRefused`,
@@ -162,6 +168,15 @@ D27 masked prefix, rate-limit answer, each kind's CRUD.
   (from the instance stores, `status.token.expiresAt`) feeds the chart's
   `WeeboNetbirdTokenExpiringSoon` (< 14 days for 1h). With rotation
   disabled the gauge shows only a token recorded earlier.
+- A route's or a network router's single `peer` is resolved by name but
+  pinned to the id it first resolved to (`status.peers`): a new device
+  taking the name of a removed peer fails `PeerChanged` until the CR
+  carries `allow-disruptive-update`.
+- D5 and lost answers: a create that fails `NetbirdUnavailable` (NetBird
+  may have committed it) looks for an object of that exact name no CR
+  records; found, the CR fails `CreateUnconfirmed` naming its id (never
+  adopted: import or delete it). Network resources and routers, and setup
+  keys (their own create path), are not covered.
 - Per-target `key` on setup-key targets: a wrapper around the kit's
   `SecretTarget` (it has no key field).
 - `sourcePostureChecks` not in v0.1 (remote ones kept on write).
@@ -180,6 +195,21 @@ D27 masked prefix, rate-limit answer, each kind's CRUD.
   on every call (no reflector cache) and ignores stores' `labelSelector`;
   two `NetbirdAccountSettings` created at once both apply until the
   webhook's one-per-instance check is the only guard.
+- Two instances (`NetbirdInstance`/`NetbirdLocalInstance`) on one NetBird
+  server (same URL once normalised: scheme/host case, default port,
+  trailing `/`) are one account: claims (`claimants`, the importer's
+  guard) and the one-`NetbirdAccountSettings` rule compare servers, not
+  instances. A second instance on a server is allowed (a namespace's own
+  local instance next to the cluster one is the expected setup). The
+  webhook's account-settings check still compares `instanceRef` only, and
+  a `NetbirdGroup` reference across two instances of one server is still
+  refused (`ReferenceNotReady`).
+- Full-replace `PUT`s (a group rename, account settings, DNS settings)
+  have no ETag in NetBird: the gateway reads the object in the same call,
+  right before its `PUT`, and sends back the peers/resources it read; a
+  `429` retry reads again. A peer joining the group (or a setting changed
+  elsewhere) between that read and the `PUT`, one round trip, is still
+  lost, and nothing restores it: the operator doesn't own membership.
 - Many CRD fields lack descriptions (crdgen
   warns); no docs-pages workflow.
 - weebo5 import table not drawn (weebo5 out of bounds for this run).
