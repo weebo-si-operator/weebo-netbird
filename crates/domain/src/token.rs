@@ -5,6 +5,10 @@
 /// The lifetime of a token the operator creates, in days (NetBird's
 /// maximum).
 pub const LIFETIME_DAYS: u32 = 365;
+/// The longest `renewBefore` (`8736h`, a day under the lifetime): a
+/// longer one would find every new token already due and renew it on
+/// every reconcile. The CRD's CEL rule says the same.
+pub const MAX_RENEW_BEFORE_SECS: i64 = (LIFETIME_DAYS as i64 - 1) * 24 * 3600;
 /// Below this, a renewal that failed (or is disabled) shows
 /// `TokenExpiringSoon`.
 pub const WARN_BEFORE_SECS: i64 = 14 * 24 * 3600;
@@ -89,5 +93,6 @@ mod tests {
         assert!(parse_duration("h").is_err());
         assert!(parse_duration("12").is_err());
         assert!(parse_duration("0h").is_err());
+        assert_eq!(parse_duration("8736h"), Ok(MAX_RENEW_BEFORE_SECS));
     }
 }

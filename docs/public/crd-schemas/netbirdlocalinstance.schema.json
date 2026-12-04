@@ -28,7 +28,7 @@
           "type": "object"
         },
         "url": {
-          "description": "Base URL of the NetBird server, the API being `<url>/api`.",
+          "description": "Base URL of the NetBird server, the API being `<url>/api`. Plain\n`http://`, or `tls.insecureSkipVerify`, towards a host outside the\ncluster shows `InsecureConnection`.",
           "type": "string"
         }
       },
@@ -140,12 +140,12 @@
       "properties": {
         "enabled": {
           "default": true,
-          "description": "Renew the token. Turn off when a third party writes the token\nSecret (an ExternalSecret would undo the renewal).",
+          "description": "Renew the token. Turn off when a third party writes the token\nSecret (the token then has to be renewed there).",
           "type": "boolean"
         },
         "renewBefore": {
           "default": "720h",
-          "description": "How long before its expiry the token is renewed, e.g. `720h`.",
+          "description": "How long before its expiry the token is renewed, e.g. `720h`; at\nmost `8736h` (a new token lasts 365 days).",
           "pattern": "^([0-9]+[hms])+$",
           "type": "string"
         },
@@ -156,7 +156,13 @@
           "type": "string"
         }
       },
-      "type": "object"
+      "type": "object",
+      "x-kubernetes-validations": [
+        {
+          "message": "renewBefore must be above 0 and at most 8736h (364 days): tokens last 365 days",
+          "rule": "!has(self.renewBefore) || (duration(self.renewBefore) > duration('0s') && duration(self.renewBefore) <= duration('8736h'))"
+        }
+      ]
     }
   },
   "type": "object",

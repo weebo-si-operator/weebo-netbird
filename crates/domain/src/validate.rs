@@ -97,6 +97,39 @@ pub fn nameserver_scope(primary: bool, domains: &[String]) -> Result<(), String>
     }
 }
 
+/// Why the connection to an instance's `url` leaks its token, `None` when
+/// it doesn't: plain `http://`, or TLS verification off, towards a host
+/// outside the cluster (`localhost`, a bare service name, `*.svc` and
+/// `*.svc.cluster.local` stay inside).
+pub fn insecure_connection(url: &str, insecure_skip_verify: bool) -> Option<String> {
+    let (scheme, rest) = url.split_once("://").unwrap_or(("", url));
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host_port = authority.rsplit('@').next().unwrap_or_default();
+    let host = match host_port.strip_prefix('[') {
+        Some(v6) => v6.split(']').next().unwrap_or_default(),
+        None => host_port.split(':').next().unwrap_or_default(),
+    }
+    .to_ascii_lowercase();
+    let local = !host.contains('.')
+        || host.ends_with(".svc")
+        || host.ends_with(".svc.cluster.local")
+        || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback());
+    if local {
+        return None;
+    }
+    if scheme.eq_ignore_ascii_case("http") {
+        Some(format!(
+            "{url} is plain HTTP: the token crosses the network in clear"
+        ))
+    } else if insecure_skip_verify {
+        Some(format!(
+            "tls.insecureSkipVerify is on for {host}: anyone on the path can read the token (trust its CA with tls.caSecretRef)"
+        ))
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -145,5 +178,29 @@ mod tests {
         assert!(nameserver_scope(true, &["a".into()]).is_err());
         assert!(nameserver_scope(false, &[]).is_err());
         assert!(network_id(&"x".repeat(41)).is_err());
+    }
+
+    #[test]
+    fn insecure_connections_outside_the_cluster() {
+        for local in [
+            "http://netbird-management",
+            "http://netbird.vpn.svc:80/api",
+            "http://netbird.vpn.svc.cluster.local",
+            "http://localhost:8080",
+            "http://127.0.0.1",
+            "http://[::1]:80",
+        ] {
+            assert_eq!(insecure_connection(local, true), None, "{local}");
+        }
+        assert_eq!(
+            insecure_connection("https://netbird.example.com", false),
+            None
+        );
+        assert!(insecure_connection("http://netbird.example.com", false).is_some());
+        assert!(insecure_connection("HTTP://user@NetBird.Example.com:80/", false).is_some());
+        assert!(
+            insecure_connection("https://netbird.example.com", true)
+                .is_some_and(|w| w.contains("insecureSkipVerify"))
+        );
     }
 }

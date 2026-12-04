@@ -15,6 +15,7 @@ dependencies = [
  "jiff",
  "k8s-openapi",
  "kube",
+ "opentelemetry",
  "serde",
  "serde_json",
  "testkit",

@@ -51,7 +51,7 @@ spec:
 | Field | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | [`tokenSecretRef`](#spec.external.tokenSecretRef) | `object` | yes |  | A personal access token of a NetBird service user, in a `Secret` of this namespace labelled `netbird.weebo.io/instance-token: "true"` (without the label the operator doesn't read it). |
-| `url` | `string` | yes |  | Base URL of the NetBird server, the API being `<url>/api`. |
+| `url` | `string` | yes |  | Base URL of the NetBird server, the API being `<url>/api`. Plain `http://`, or `tls.insecureSkipVerify`, towards a host outside the cluster shows `InsecureConnection`. |
 
 ### `spec.external.tokenSecretRef` [#spec.external.tokenSecretRef]
 
@@ -101,9 +101,13 @@ spec:
 
 | Field | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `enabled` | `boolean` | no | `true` | Renew the token. Turn off when a third party writes the token Secret (an ExternalSecret would undo the renewal). |
-| `renewBefore` | `string` | no | `"720h"` | How long before its expiry the token is renewed, e.g. `720h`.<br /><br />Constraints: `pattern: ^([0-9]+[hms])+$` |
+| `enabled` | `boolean` | no | `true` | Renew the token. Turn off when a third party writes the token Secret (the token then has to be renewed there). |
+| `renewBefore` | `string` | no | `"720h"` | How long before its expiry the token is renewed, e.g. `720h`; at most `8736h` (a new token lasts 365 days).<br /><br />Constraints: `pattern: ^([0-9]+[hms])+$` |
 | `serviceUser` | `string` | no | `"weebo-netbird-operator"` | The NetBird service user the token belongs to. Its tokens are listed to find the one in use, and the new one is created on it.<br /><br />Constraints: `minLength: 1` |
+
+**Rules**
+
+- renewBefore must be above 0 and at most 8736h (364 days): tokens last 365 days — `!has(self.renewBefore) || (duration(self.renewBefore) > duration('0s') && duration(self.renewBefore) <= duration('8736h'))`
 
 ## Build a manifest
 

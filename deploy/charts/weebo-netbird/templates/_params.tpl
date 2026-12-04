@@ -46,5 +46,18 @@ egress:
   - comment: NetBird instances (management API).
     rules: {{ toJson .Values.networkPolicy.egress.netbird }}
 # Alerts on the operator's own metrics, appended to the kit's.
-alerts: []
+alerts:
+  # The token Ready ignores: renewal refused, failing or disabled
+  # (TokenExpiringSoon/TokenRotationRefused advisories). min by: a standby
+  # replica exports the same series from its warm watches.
+  - alert: WeeboNetbirdTokenExpiringSoon
+    expr: |
+      min by (kind, netbird_instance) ({__name__=~"weebo_netbird_token_expiry_timestamp(_seconds)?", namespace={{ .Release.Namespace | quote }}, job={{ printf "%s-metrics" (include "weebo-operator.fullname" .) | quote }}})
+        - time() < 14 * 86400
+    for: 1h
+    labels:
+      severity: warning
+    annotations:
+      summary: {{`'NetBird token of {{ $labels.kind }} {{ $labels.netbird_instance }} expires in {{ $value | humanizeDuration }}'`}}
+      description: The operator didn't renew it; read the instance's TokenRotationRefused or TokenExpiringSoon condition. Once it expires every CR bound to the instance stops reconciling (TokenRejected).
 {{- end -}}

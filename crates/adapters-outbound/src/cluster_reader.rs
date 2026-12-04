@@ -20,13 +20,14 @@ use application::ports::{
 };
 use domain::model::{ResourceRef, resource_type};
 use k8s_openapi::api::core::v1::Secret;
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use kube::api::{ListParams, Patch, PatchParams};
 use kube::{Api, Client, Resource, ResourceExt};
 use weebo_kit_adapters::{Resolved, read_secret_key};
 use weebo_kit_api::status::ready;
 
 use crate::gateway_factory::OperatorInstances;
-use crate::secret_store_factory::FIELD_MANAGER;
+use crate::secret_store_factory::{FIELD_MANAGER, MANAGED_BY};
 
 pub struct KubeClusterReader {
     client: Client,
@@ -223,6 +224,15 @@ impl ClusterReader for KubeClusterReader {
             .transpose()
     }
 
+    async fn secret_manager(&self, secret: &SecretKeyRef) -> Result<Option<String>, ClusterError> {
+        let api: Api<Secret> = Api::namespaced(self.client.clone(), &secret.namespace);
+        Ok(api
+            .get_metadata_opt(&secret.name)
+            .await
+            .map_err(kube_error)?
+            .and_then(|s| foreign_manager(&s.metadata)))
+    }
+
     async fn write_secret_value(
         &self,
         secret: &SecretKeyRef,
@@ -243,6 +253,36 @@ impl ClusterReader for KubeClusterReader {
     }
 }
 
+/// Who else writes a `Secret` with this metadata: an owner (ExternalSecret,
+/// SealedSecret…), a `managed-by` other than this operator, Argo CD or
+/// Flux tracking.
+fn foreign_manager(meta: &ObjectMeta) -> Option<String> {
+    if let Some(owner) = meta.owner_references.iter().flatten().next() {
+        return Some(format!("its owner {} {}", owner.kind, owner.name));
+    }
+    let labels = meta.labels.as_ref();
+    let annotations = meta.annotations.as_ref();
+    if let Some(by) = labels
+        .and_then(|l| l.get("app.kubernetes.io/managed-by"))
+        .filter(|by| *by != MANAGED_BY)
+    {
+        return Some(format!("app.kubernetes.io/managed-by={by}"));
+    }
+    let tracked = [
+        "argocd.argoproj.io/instance",
+        "argocd.argoproj.io/tracking-id",
+        "kustomize.toolkit.fluxcd.io/name",
+        "helm.toolkit.fluxcd.io/name",
+    ];
+    tracked
+        .into_iter()
+        .find(|key| {
+            labels.is_some_and(|l| l.contains_key(*key))
+                || annotations.is_some_and(|a| a.contains_key(*key))
+        })
+        .map(|key| format!("a GitOps tool ({key})"))
+}
+
 #[async_trait::async_trait]
 impl PolicySource<NamespaceRule> for KubeClusterReader {
     async fn policies(&self) -> Result<Vec<Vec<NamespaceRule>>, ClusterError> {
@@ -255,5 +295,54 @@ impl PolicySource<NamespaceRule> for KubeClusterReader {
             .into_iter()
             .map(|p| p.spec.rules)
             .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use k8s_openapi::apimachinery::pkg::apis::meta::v1::OwnerReference;
+
+    use super::*;
+
+    fn meta(labels: &[(&str, &str)], annotations: &[(&str, &str)]) -> ObjectMeta {
+        let map = |kv: &[(&str, &str)]| {
+            Some(
+                kv.iter()
+                    .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+                    .collect(),
+            )
+        };
+        ObjectMeta {
+            labels: map(labels),
+            annotations: map(annotations),
+            ..ObjectMeta::default()
+        }
+    }
+
+    #[test]
+    fn a_secret_another_controller_writes_is_recognised() {
+        assert_eq!(foreign_manager(&meta(&[], &[])), None);
+        assert_eq!(
+            foreign_manager(&meta(&[("app.kubernetes.io/managed-by", MANAGED_BY)], &[])),
+            None
+        );
+        let mut owned = meta(&[], &[]);
+        owned.owner_references = Some(vec![OwnerReference {
+            kind: "ExternalSecret".into(),
+            name: "netbird-token".into(),
+            ..OwnerReference::default()
+        }]);
+        assert!(foreign_manager(&owned).is_some_and(|m| m.contains("ExternalSecret")));
+        for managed in [
+            meta(&[("app.kubernetes.io/managed-by", "Helm")], &[]),
+            meta(&[("argocd.argoproj.io/instance", "vpn")], &[]),
+            meta(
+                &[],
+                &[("argocd.argoproj.io/tracking-id", "vpn:/Secret:vpn/t")],
+            ),
+            meta(&[("kustomize.toolkit.fluxcd.io/name", "vpn")], &[]),
+        ] {
+            assert!(foreign_manager(&managed).is_some(), "{managed:?}");
+        }
     }
 }

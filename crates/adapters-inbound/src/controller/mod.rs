@@ -17,12 +17,13 @@ use domain::error::ReasonCode;
 use kube::api::Api;
 use kube::runtime::controller::Action;
 use kube::runtime::events::Recorder;
-use kube::{Client, Resource};
+use kube::{Client, Resource, ResourceExt};
+use opentelemetry::KeyValue;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use weebo_kit_runtime::events;
 use weebo_kit_runtime::metrics::ReconcileMetrics;
-use weebo_kit_runtime::shared::SharedWatches;
+use weebo_kit_runtime::shared::{SharedWatch, SharedWatches};
 use weebo_kit_runtime::status::StatusUpdate;
 use weebo_kit_runtime::{Health, WatchScope};
 
@@ -226,6 +227,56 @@ pub fn record_reconcile(kind: &'static str, started: Instant, outcome: &Outcome)
     }
 }
 
+/// `<prefix>_token_expiry_timestamp_seconds{kind, netbird_instance}`: when
+/// each instance's token expires (unix seconds, `status.token.expiresAt`),
+/// read from the shared watches' stores at every scrape — a deleted
+/// instance leaves no series behind. `netbird_instance` is `<name>` for a
+/// `NetbirdInstance`, `<namespace>/<name>` for a `NetbirdLocalInstance`
+/// (`instance` and `namespace` are the scrape target's own labels). Call
+/// once, after the meter provider is installed and [`spawn_watches`].
+pub fn register_token_expiry_gauge(watches: &SharedWatches) {
+    let cluster = watches.get::<api::Instance>().map(SharedWatch::store);
+    let local = watches.get::<api::LocalInstance>().map(SharedWatch::store);
+    let _gauge = opentelemetry::global::meter(FIELD_MANAGER)
+        .i64_observable_gauge(format!("{METRIC_PREFIX}_token_expiry_timestamp"))
+        .with_unit("s")
+        .with_description("When the instance's NetBird token expires, unix seconds")
+        .with_callback(move |observer| {
+            let cluster = cluster.iter().flat_map(|s| s.state()).map(|i| {
+                (
+                    "NetbirdInstance",
+                    i.name_any(),
+                    token_expiry(i.status.as_ref()),
+                )
+            });
+            let local = local.iter().flat_map(|s| s.state()).map(|i| {
+                (
+                    "NetbirdLocalInstance",
+                    format!("{}/{}", i.namespace().unwrap_or_default(), i.name_any()),
+                    token_expiry(i.status.as_ref()),
+                )
+            });
+            for (kind, name, at) in cluster.chain(local) {
+                if let Some(at) = at {
+                    observer.observe(
+                        at,
+                        &[
+                            KeyValue::new("kind", kind),
+                            KeyValue::new("netbird_instance", name),
+                        ],
+                    );
+                }
+            }
+        })
+        .build();
+}
+
+/// `status.token.expiresAt` in unix seconds, `None` when unknown.
+fn token_expiry(status: Option<&Status>) -> Option<i64> {
+    let at = &status?.token.as_ref()?.expires_at;
+    at.parse::<jiff::Timestamp>().ok().map(|t| t.as_second())
+}
+
 /// The `status` of every CRD here is a [`Status`].
 pub trait HasStatus {
     fn status(&self) -> Option<&Status>;
@@ -389,5 +440,22 @@ mod tests {
             Error::Finalizer(Box::new(Finalizer::UnnamedObject)).reason(),
             (ReasonCode::KubernetesApiError, events::RECONCILE)
         );
+    }
+
+    #[test]
+    fn the_token_expiry_comes_from_the_status() {
+        let status = |at: &str| Status {
+            token: Some(api::status::TokenStatus {
+                id: "t1".into(),
+                expires_at: at.into(),
+            }),
+            ..Status::default()
+        };
+        assert_eq!(
+            token_expiry(Some(&status("2027-01-15T08:00:00Z"))),
+            Some(1_800_000_000)
+        );
+        assert_eq!(token_expiry(Some(&status(""))), None);
+        assert_eq!(token_expiry(None), None);
     }
 }
