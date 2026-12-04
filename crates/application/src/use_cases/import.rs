@@ -481,6 +481,9 @@ impl RemoteGateway for DryRun<'_> {
     async fn ids(&self, kind: &Kind) -> Result<Vec<String>, GatewayError> {
         self.inner.ids(kind).await
     }
+    async fn named(&self, kind: &Kind) -> Result<Vec<Named>, GatewayError> {
+        self.inner.named(kind).await
+    }
     async fn create(&self, kind: &Kind, _object: &Object) -> Result<Created, GatewayError> {
         self.wrote(format!("create {}", kind.name()));
         Ok(Created {
@@ -604,6 +607,13 @@ impl ClusterReader for Importing<'_> {
         instance: &BoundInstance,
     ) -> Result<Vec<String>, ClusterError> {
         self.inner.claimants(kind, remote_id, instance).await
+    }
+    async fn policies_named(
+        &self,
+        name: &str,
+        instance: &BoundInstance,
+    ) -> Result<Vec<String>, ClusterError> {
+        self.inner.policies_named(name, instance).await
     }
     async fn secret_value(
         &self,

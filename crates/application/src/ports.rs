@@ -104,6 +104,9 @@ pub trait RemoteGateway: Send + Sync {
     /// The ids of every object of `kind` (the importer matches a network's
     /// resources and routers with them).
     async fn ids(&self, kind: &Kind) -> Result<Vec<String>, GatewayError>;
+    /// Every object of `kind` with its name, for the kinds that have one
+    /// (names NetBird doesn't keep unique: policies…).
+    async fn named(&self, kind: &Kind) -> Result<Vec<Named>, GatewayError>;
     async fn create(&self, kind: &Kind, object: &Object) -> Result<Created, GatewayError>;
     /// Writes the owned fields of `object` on `id`. NetBird's `PUT`
     /// replaces the whole object: the implementation re-reads it and sends
@@ -270,6 +273,15 @@ pub trait ClusterReader: Send + Sync {
         &self,
         kind: &str,
         remote_id: &str,
+        instance: &BoundInstance,
+    ) -> Result<Vec<String>, ClusterError>;
+    /// The `NetbirdPolicy`s whose NetBird name is `name`, bound to
+    /// `instance` or to another instance on the same NetBird server, as
+    /// `NetbirdPolicy/<namespace>/<name>` (NetBird doesn't keep policy
+    /// names unique). A CR whose instance can't be resolved isn't counted.
+    async fn policies_named(
+        &self,
+        name: &str,
         instance: &BoundInstance,
     ) -> Result<Vec<String>, ClusterError>;
     /// The value under `key` of a `Secret`, `None` when missing.

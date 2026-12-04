@@ -23,6 +23,14 @@ struct WithId {
     id: Option<String>,
 }
 
+/// An object of a list, by id and name.
+#[derive(serde::Deserialize)]
+struct Listed {
+    id: Option<String>,
+    #[serde(default)]
+    name: String,
+}
+
 pub struct NetbirdGateway {
     client: Client,
 }
@@ -492,6 +500,14 @@ impl RemoteGateway for NetbirdGateway {
     async fn ids(&self, kind: &Kind) -> Result<Vec<String>, GatewayError> {
         let listed: Vec<WithId> = self.get(&path(kind)).await?;
         Ok(listed.into_iter().filter_map(|o| o.id).collect())
+    }
+
+    async fn named(&self, kind: &Kind) -> Result<Vec<Named>, GatewayError> {
+        let listed: Vec<Listed> = self.get(&path(kind)).await?;
+        Ok(listed
+            .into_iter()
+            .filter_map(|o| o.id.map(|id| Named { id, name: o.name }))
+            .collect())
     }
 
     async fn create(&self, kind: &Kind, object: &Object) -> Result<Created, GatewayError> {

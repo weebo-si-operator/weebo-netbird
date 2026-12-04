@@ -112,6 +112,7 @@ impl Reconcile for NetbirdPolicy {
 
     async fn reconcile(&self, env: &Env<'_>) -> Outcome {
         let namespace = namespace_of(&self.metadata);
+        let name = self.remote_name();
         let result = async {
             check_policy(&self.spec).map_err(invalid)?;
             instance_ready(env).await?;
@@ -125,16 +126,38 @@ impl Reconcile for NetbirdPolicy {
             )
             .await?;
             let desired = desired_policy(self, env, namespace).await?;
-            sync_own(
+            let synced = sync_own(
                 env,
                 &Kind::Policy,
                 recorded_id(self.status.as_ref()),
                 &Object::Policy(desired),
             )
-            .await
+            .await?;
+            let others: Vec<String> = (env.gateway.named(&Kind::Policy).await?)
+                .into_iter()
+                .filter(|p| p.name == name && p.id != synced.id)
+                .map(|p| p.id)
+                .collect();
+            Ok((synced, others))
         }
         .await;
-        outcome_of(&Kind::Policy, &self.remote_name(), result)
+        match result {
+            Ok((synced, others)) => {
+                let outcome = outcome_of(&Kind::Policy, &name, Ok(synced));
+                if others.is_empty() {
+                    return outcome;
+                }
+                outcome.advisory(
+                    ReasonCode::PolicyNameShared,
+                    format!(
+                        "NetBird holds other policies named {name:?} ({}): rename one \
+                         (displayName), or import or delete the other",
+                        others.join(", ")
+                    ),
+                )
+            }
+            Err(f) => outcome_of(&Kind::Policy, &name, Err(f)),
+        }
     }
 
     async fn cleanup(&self, env: &Env<'_>) -> Result<Option<String>, Failure> {
@@ -435,6 +458,44 @@ mod tests {
             other_kind.reconcile(&world.env()).await.reason(),
             ReasonCode::NamespaceNotAllowed
         );
+    }
+
+    #[tokio::test]
+    async fn a_policy_sharing_its_name_stays_ready_with_an_advisory() {
+        let world = World::default();
+        world.gateway.seed(
+            Kind::Group,
+            Object::Group(domain::model::Group { name: "All".into() }),
+        );
+        let spec = serde_json::json!({"displayName": "ops", "rules": [{
+            "name": "r", "bidirectional": false,
+            "sources": [{"external": "All"}], "destinations": [{"external": "All"}]
+        }]});
+        let outcome = policy("p", spec.clone()).reconcile(&world.env()).await;
+        assert_eq!(outcome.reason(), ReasonCode::Reconciled);
+        assert!(outcome.advisories.is_empty(), "{:?}", outcome.advisories);
+        let own = outcome.remote_id.unwrap();
+
+        // A policy of that name made in the dashboard.
+        let Some(Object::Policy(made)) = world.gateway.object(&own) else {
+            panic!("no policy");
+        };
+        let other = world.gateway.seed(Kind::Policy, Object::Policy(made));
+        let mut cr = policy("p", spec);
+        cr.status = Some(api::status::Status {
+            remote_id: Some(own),
+            ..Default::default()
+        });
+        let outcome = cr.reconcile(&world.env()).await;
+        assert_eq!(outcome.reason(), ReasonCode::Reconciled);
+        assert_eq!(outcome.advisories.len(), 1);
+        assert_eq!(outcome.advisories[0].reason, ReasonCode::PolicyNameShared);
+        assert!(
+            outcome.advisories[0].message.contains(&other),
+            "{}",
+            outcome.advisories[0].message
+        );
+        assert!(outcome.write.is_none());
     }
 
     fn route_policy() -> Vec<Vec<NamespaceRule>> {

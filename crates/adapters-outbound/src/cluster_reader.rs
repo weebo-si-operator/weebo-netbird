@@ -15,8 +15,8 @@ use api::{
     NetbirdNamespacePolicy, NetbirdNetwork, NetbirdPolicy, NetbirdRoute, NetbirdSetupKey,
 };
 use application::ports::{
-    BoundInstance, ClusterError, ClusterReader, InstanceSettings, PolicySource, RefState,
-    VaultPaths,
+    BoundInstance, ClusterError, ClusterReader, InstanceDirectory, InstanceSettings, PolicySource,
+    RefState, VaultPaths,
 };
 use domain::model::{ResourceRef, resource_type};
 use k8s_openapi::api::core::v1::Secret;
@@ -149,6 +149,46 @@ impl ClusterReader for KubeClusterReader {
             }
         }
         Ok(claimants)
+    }
+
+    async fn policies_named(
+        &self,
+        name: &str,
+        instance: &BoundInstance,
+    ) -> Result<Vec<String>, ClusterError> {
+        let api: Api<NetbirdPolicy> = Api::all(self.client.clone());
+        let server = self.server_of(instance).await;
+        let mut named = Vec::new();
+        for p in api
+            .list(&ListParams::default())
+            .await
+            .map_err(kube_error)?
+            .items
+        {
+            if p.remote_name() != name {
+                continue;
+            }
+            let recorded = p.status.as_ref().and_then(|s| s.instance.as_ref());
+            let Ok(on) = self
+                .instances
+                .resolve(
+                    p.namespace().as_deref(),
+                    p.spec.instance_ref.as_ref(),
+                    recorded,
+                )
+                .await
+            else {
+                continue;
+            };
+            if self.same_server(instance, server.as_deref(), &on).await {
+                named.push(format!(
+                    "NetbirdPolicy/{}/{}",
+                    p.namespace().unwrap_or_default(),
+                    p.name_any()
+                ));
+            }
+        }
+        Ok(named)
     }
 
     async fn group(&self, name: &str) -> Result<Option<RefState>, ClusterError> {

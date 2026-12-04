@@ -218,6 +218,18 @@ impl RemoteGateway for FakeGateway {
         Ok(ids)
     }
 
+    async fn named(&self, kind: &Kind) -> Result<Vec<Named>, GatewayError> {
+        let ids = self.ids(kind).await?;
+        let objects = self.objects.lock().unwrap();
+        Ok(ids
+            .into_iter()
+            .filter_map(|id| {
+                let name = objects.get(&id)?.1.name()?.to_string();
+                Some(Named { id, name })
+            })
+            .collect())
+    }
+
     async fn create(&self, kind: &Kind, object: &Object) -> Result<Created, GatewayError> {
         self.check()?;
         if let Object::Group(g) = object {
@@ -435,6 +447,8 @@ pub struct FakeCluster {
     policies: Mutex<Vec<Vec<NamespaceRule>>>,
     /// `(kind, remote id)` → the CRs claiming it.
     claims: Mutex<BTreeMap<(String, String), Vec<String>>>,
+    /// NetBird policy name → the `NetbirdPolicy`s giving it.
+    policy_names: Mutex<BTreeMap<String, Vec<String>>>,
 }
 
 impl Default for FakeCluster {
@@ -450,6 +464,7 @@ impl Default for FakeCluster {
             secret_manager: Mutex::default(),
             policies: Mutex::default(),
             claims: Mutex::default(),
+            policy_names: Mutex::default(),
         }
     }
 }
@@ -529,6 +544,17 @@ impl FakeCluster {
     }
 
     /// The CR `owner` (`Kind/ns/name`) records `remote_id` of `kind`.
+    /// A `NetbirdPolicy` (`NetbirdPolicy/<namespace>/<name>`) naming its
+    /// NetBird policy `name`.
+    pub fn add_policy_name(&self, name: &str, cr: &str) {
+        self.policy_names
+            .lock()
+            .unwrap()
+            .entry(name.into())
+            .or_default()
+            .push(cr.into());
+    }
+
     pub fn add_claim(&self, kind: &str, remote_id: &str, owner: &str) {
         self.claims
             .lock()
@@ -591,6 +617,20 @@ impl ClusterReader for FakeCluster {
             .lock()
             .unwrap()
             .get(&(kind.to_string(), remote_id.to_string()))
+            .cloned()
+            .unwrap_or_default())
+    }
+
+    async fn policies_named(
+        &self,
+        name: &str,
+        _instance: &BoundInstance,
+    ) -> Result<Vec<String>, ClusterError> {
+        Ok(self
+            .policy_names
+            .lock()
+            .unwrap()
+            .get(name)
             .cloned()
             .unwrap_or_default())
     }

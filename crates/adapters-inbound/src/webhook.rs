@@ -9,7 +9,8 @@
 //! namespaced kinds bound to a `NetbirdInstance` — the
 //! `NetbirdNamespacePolicy` allow-list (D7: kinds, then groups) and a
 //! setup key's Vault targets. One `NetbirdAccountSettings` per
-//! `instanceRef`. Anything it doesn't understand fails closed.
+//! `instanceRef`, one `NetbirdPolicy` per NetBird policy name and server.
+//! Anything it doesn't understand fails closed.
 
 use std::sync::Arc;
 
@@ -132,18 +133,20 @@ impl Admission for WebhookState {
             "NetbirdPolicy" => {
                 let cr: api::NetbirdPolicy = parse(object)?;
                 check_policy(&cr.spec).map_err(invalid)?;
-                self.check(
-                    namespace,
-                    Reviewed {
-                        kind: Kind::Policy,
-                        instance_ref: cr.spec.instance_ref.as_ref(),
-                        status: cr.status.as_ref(),
-                        groups: groups_of_policy(&cr.spec),
-                        peers: Vec::new(),
-                        targets: Vec::new(),
-                    },
-                )
-                .await
+                let reviewed = Reviewed {
+                    kind: Kind::Policy,
+                    instance_ref: cr.spec.instance_ref.as_ref(),
+                    status: cr.status.as_ref(),
+                    groups: groups_of_policy(&cr.spec),
+                    peers: Vec::new(),
+                    targets: Vec::new(),
+                };
+                let instance = self.resolve(namespace, &reviewed).await;
+                self.check(namespace, reviewed).await?;
+                match instance {
+                    Some(instance) => self.unique_policy_name(namespace, &cr, &instance).await,
+                    None => Ok(()),
+                }
             }
             "NetbirdRoute" => {
                 let cr: api::NetbirdRoute = parse(object)?;
@@ -273,6 +276,40 @@ impl WebhookState {
         });
         check_vault_targets(targets, Some(namespace), paths)
             .map_err(|m| Denial::new(ReasonCode::SecretTargetFailed, m))
+    }
+
+    /// No other `NetbirdPolicy` names its NetBird policy alike on the same
+    /// NetBird server (NetBird doesn't keep policy names unique; the
+    /// reconcile reports the dashboard's own as `PolicyNameShared`). The
+    /// cluster unreadable: left to the reconcile.
+    async fn unique_policy_name(
+        &self,
+        namespace: &str,
+        cr: &api::NetbirdPolicy,
+        instance: &BoundInstance,
+    ) -> Result<(), Denial<ReasonCode>> {
+        let Some(cluster) = &self.cluster else {
+            return Ok(());
+        };
+        let name = cr.remote_name();
+        let itself = format!("NetbirdPolicy/{namespace}/{}", cr.name_any());
+        let named = match cluster.policies_named(&name, instance).await {
+            Ok(named) => named,
+            Err(e) => {
+                tracing::warn!(error = %e, "listing NetbirdPolicies failed");
+                return Ok(());
+            }
+        };
+        match named.into_iter().find(|other| *other != itself) {
+            Some(other) => Err(Denial::new(
+                ReasonCode::PolicyNameShared,
+                format!(
+                    "{other} already names its NetBird policy {name:?} on this NetBird \
+                     server: pick another displayName"
+                ),
+            )),
+            None => Ok(()),
+        }
     }
 
     /// One `NetbirdAccountSettings` per `instanceRef` (the reconciler

@@ -333,6 +333,25 @@ async fn policies_send_rules_with_group_ids_and_keep_rule_ids() {
 }
 
 #[tokio::test]
+async fn policies_are_listed_by_name() {
+    let (server, gw) = gateway().await;
+    Mock::given(method("GET"))
+        .and(path("/api/policies"))
+        .respond_with(ok(json!([
+            {"id": "p1", "name": "ops", "enabled": true, "rules": []},
+            {"id": "p2", "name": "ops", "enabled": false, "rules": []},
+        ])))
+        .mount(&server)
+        .await;
+    let named = gw.named(&Kind::Policy).await.unwrap();
+    let ids: Vec<(&str, &str)> = named
+        .iter()
+        .map(|n| (n.id.as_str(), n.name.as_str()))
+        .collect();
+    assert_eq!(ids, [("p1", "ops"), ("p2", "ops")]);
+}
+
+#[tokio::test]
 async fn a_domain_route_never_sends_its_placeholder_network() {
     let (server, gw) = gateway().await;
     Mock::given(method("GET"))

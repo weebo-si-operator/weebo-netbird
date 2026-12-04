@@ -186,6 +186,10 @@ impl RemoteGateway for MeteredGateway {
         self.metered("ids", || self.inner.ids(kind)).await
     }
 
+    async fn named(&self, kind: &Kind) -> Result<Vec<Named>, GatewayError> {
+        self.metered("named", || self.inner.named(kind)).await
+    }
+
     async fn create(&self, kind: &Kind, object: &Object) -> Result<Created, GatewayError> {
         self.metered("create", || self.inner.create(kind, object))
             .await
