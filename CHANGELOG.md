@@ -2,6 +2,15 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.2.0](https://github.com/weebo-si-operator/weebo-netbird/compare/b19d9d454f27887b264b16e24c33310b6e0cfa08..v0.2.0) - 2026-12-07
+#### Features
+- ![BREAKING](https://img.shields.io/badge/BREAKING-red) (**policy**) a Deny rule matches a NetbirdGroup by its NetBird name too - ([b19d9d4](https://github.com/weebo-si-operator/weebo-netbird/commit/b19d9d454f27887b264b16e24c33310b6e0cfa08)) - Max Batleforc, Claude Opus 5.5
+- (**webhook**) one NetbirdGroup per NetBird group name and server - ([278fbcf](https://github.com/weebo-si-operator/weebo-netbird/commit/278fbcfdab1dfe82c17dabcc6809d6118ba237e7)) - Max Batleforc, Claude Opus 5.5
+#### Build system
+- (**deps**) move to weebo-operator-kit v0.38.0 - ([c928468](https://github.com/weebo-si-operator/weebo-netbird/commit/c92846814fae770cbdccb064d62d51245aac08ec)) - Max Batleforc, Claude Opus 5.5
+
+- - -
+
 ## [v0.1.4](https://github.com/weebo-si-operator/weebo-netbird/compare/74d291cd967a43c10041eafa01803c502b779e27..v0.1.4) - 2026-12-04
 #### Documentation
 - fill the gaps of a completeness pass - ([74d291c](https://github.com/weebo-si-operator/weebo-netbird/commit/74d291cd967a43c10041eafa01803c502b779e27)) - Max Batleforc, Claude Opus 5.5
