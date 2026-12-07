@@ -332,17 +332,6 @@ pub fn drift(desired: &Object, remote: &Object) -> Drift {
     let mut d = Drift::default();
     match (desired, remote) {
         (Object::Group(a), Object::Group(b)) => d.note("displayName", a.name != b.name),
-        (Object::SetupKey(a), Object::SetupKey(b)) => {
-            let changes = setup_key_changes(a, b, None);
-            for f in changes
-                .update
-                .fields()
-                .iter()
-                .chain(changes.recreate.fields())
-            {
-                d.note(f, true);
-            }
-        }
         (Object::Policy(a), Object::Policy(b)) => {
             d.note("displayName", a.name != b.name);
             d.note("description", a.description != b.description);

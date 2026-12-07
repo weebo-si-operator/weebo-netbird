@@ -148,6 +148,17 @@ pub fn check_setup_key(spec: &NetbirdSetupKeySpec) -> Result<(), String> {
     if spec.secret_targets.iter().any(|t| t.key.is_empty()) {
         return Err("a secret target's key can't be empty".into());
     }
+    // A write replaces the whole secret: a second key on the same target
+    // would erase the first, and its loss re-issue the key on every pass.
+    let targets = &spec.secret_targets;
+    if let Some((i, t)) = (targets.iter().enumerate())
+        .find(|(i, t)| targets.iter().take(*i).any(|o| o.target == t.target))
+    {
+        return Err(format!(
+            "secret target {i} ({:?}) is used twice: one target holds one key",
+            t.target.name
+        ));
+    }
     Ok(())
 }
 
@@ -398,6 +409,9 @@ mod tests {
         let key: NetbirdSetupKeySpec =
             spec(serde_json::json!({"secretTargets": [{"name": "k", "key": ""}]}));
         refused::<()>(check_setup_key(&key), "can't be empty");
+        let twice: NetbirdSetupKeySpec = spec(serde_json::json!({"secretTargets": [
+            {"name": "k", "key": "A"}, {"name": "k", "key": "B"}]}));
+        refused::<()>(check_setup_key(&twice), "used twice");
         let settings = |v: serde_json::Value| -> NetbirdAccountSettingsSpec { spec(v) };
         assert_eq!(
             check_account_settings(&settings(serde_json::json!({

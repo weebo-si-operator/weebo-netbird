@@ -472,6 +472,8 @@ pub struct FakeCluster {
     secrets: Mutex<BTreeMap<String, String>>,
     fail_writes: Mutex<bool>,
     revert_writes: Mutex<bool>,
+    /// Writes applied, then answered with an error (a lost answer).
+    lose_write_answers: Mutex<bool>,
     secret_manager: Mutex<Option<String>>,
     policies: Mutex<Vec<Vec<NamespaceRule>>>,
     /// `(kind, remote id)` → the CRs claiming it.
@@ -493,6 +495,7 @@ impl Default for FakeCluster {
             secrets: Mutex::default(),
             fail_writes: Mutex::default(),
             revert_writes: Mutex::default(),
+            lose_write_answers: Mutex::default(),
             secret_manager: Mutex::default(),
             policies: Mutex::default(),
             claims: Mutex::default(),
@@ -505,6 +508,11 @@ impl Default for FakeCluster {
 impl FakeCluster {
     /// A `Ready` `NetbirdGroup` `name` on the default instance.
     pub fn add_group(&self, name: &str, remote_id: &str) {
+        self.add_named_group(name, name, remote_id);
+    }
+
+    /// [`Self::add_group`] with a `displayName`.
+    pub fn add_named_group(&self, name: &str, display_name: &str, remote_id: &str) {
         self.groups.lock().unwrap().insert(
             name.into(),
             RefState {
@@ -512,6 +520,7 @@ impl FakeCluster {
                 ready: true,
                 instance: Some(instance()),
                 resources: BTreeMap::new(),
+                remote_name: Some(display_name.into()),
             },
         );
     }
@@ -524,6 +533,7 @@ impl FakeCluster {
                 remote_id: Some(format!("net-{name}")),
                 ready: true,
                 instance: Some(instance()),
+                remote_name: None,
                 resources: resources
                     .iter()
                     .map(|(n, id, kind)| {
@@ -570,6 +580,10 @@ impl FakeCluster {
     /// its value back).
     pub fn revert_writes(&self, revert: bool) {
         *self.revert_writes.lock().unwrap() = revert;
+    }
+
+    pub fn lose_write_answers(&self, lose: bool) {
+        *self.lose_write_answers.lock().unwrap() = lose;
     }
 
     pub fn fail_writes(&self, fail: bool) {
@@ -712,6 +726,9 @@ impl ClusterReader for FakeCluster {
             return Ok(());
         }
         self.put_secret(&secret_key(secret), value);
+        if *self.lose_write_answers.lock().unwrap() {
+            return Err(ClusterError("connection reset".into()));
+        }
         Ok(())
     }
 }

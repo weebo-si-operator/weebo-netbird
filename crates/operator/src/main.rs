@@ -121,7 +121,10 @@ async fn run(telemetry: &telemetry::Telemetry) -> anyhow::Result<()> {
     );
 
     let holder_id = std::env::var("HOSTNAME").unwrap_or_else(|_| uuid::Uuid::new_v4().to_string());
-    let cluster = Arc::new(KubeClusterReader::new(client.clone(), instances.clone()));
+    let cluster = Arc::new(
+        KubeClusterReader::new(client.clone(), instances.clone())
+            .with_namespace(scope.watched_namespace().map(String::from)),
+    );
     let stores = Arc::new(NetbirdSecretStoreFactory::new(
         client.clone(),
         instances.clone(),

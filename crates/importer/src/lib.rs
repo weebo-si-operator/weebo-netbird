@@ -186,6 +186,24 @@ impl Importer {
         options: &RunOptions,
         planned: &mut Planned,
     ) -> Result<(Plan, Option<weebo_kit_adapters::Adoption>), String> {
+        // Two CRs waiting for one id (another run may adopt the other one
+        // meanwhile, neither seeing the other's claim yet): both refused.
+        let pending = api::ANNOTATIONS.key(weebo_kit_api::annotations::IMPORT_PENDING);
+        let all: Api<K> = <K::Scope as KindScope>::api(self.client.clone(), None);
+        let rivals: Vec<String> = (all.list(&ListParams::default()).await)
+            .map_err(|e| format!("listing {}: {e}", K::KIND))?
+            .items
+            .iter()
+            .filter(|o| o.annotations().get(&pending).map(String::as_str) == Some(id))
+            .filter(|o| o.namespace() != cr.namespace() || o.name_any() != cr.name_any())
+            .map(describe)
+            .collect();
+        if !rivals.is_empty() {
+            return Err(format!(
+                "{} also wait(s) to import {id}: one CR per NetBird object, remove the annotation from all but one",
+                rivals.join(", ")
+            ));
+        }
         let recorded = cr.status_ref().and_then(|s| s.instance.as_ref());
         let instance = self
             .instances
@@ -265,12 +283,15 @@ impl Importer {
 }
 
 /// The CR as the importer applies it: name, namespace and spec only (the
-/// annotation the kit's `Adopter` adds; nothing of the server's).
+/// annotation the kit's `Adopter` adds; nothing of the server's), guarded
+/// by the resourceVersion the plan read: a spec changed since is not
+/// applied over (re-run the import).
 fn bare<K: Kind>(cr: &K) -> K {
     let mut bare = cr.clone();
     *bare.meta_mut() = ObjectMeta {
         name: cr.meta().name.clone(),
         namespace: cr.meta().namespace.clone(),
+        resource_version: cr.meta().resource_version.clone(),
         ..Default::default()
     };
     *bare.status_mut() = None;
@@ -294,7 +315,7 @@ fn describe_plan(plan: &Plan, lines: &mut Vec<String>) {
     for write in &plan.writes {
         lines.push(format!("  will write: {write}"));
     }
-    for (target, key) in &plan.claims {
+    for Look { target, key, .. } in &plan.claims {
         lines.push(format!(
             "  takes over secret target {:?} ({:?}, key {key}), value kept",
             target.name, target.backend
@@ -409,8 +430,8 @@ impl Kind for NetbirdSetupKey {
 
     async fn claim(&self, targets: &Targets<'_>, plan: &Plan) -> Result<(), String> {
         let owner = reconcile_setup_key::owner(self);
-        for (target, key) in &plan.claims {
-            targets.claim(target, key, &owner).await?;
+        for look in &plan.claims {
+            targets.claim(look, &owner).await?;
         }
         Ok(())
     }

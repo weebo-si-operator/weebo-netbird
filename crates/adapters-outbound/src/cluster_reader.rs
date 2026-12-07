@@ -32,11 +32,34 @@ use crate::secret_store_factory::{FIELD_MANAGER, MANAGED_BY};
 pub struct KubeClusterReader {
     client: Client,
     instances: Arc<OperatorInstances>,
+    namespace: Option<String>,
 }
 
 impl KubeClusterReader {
     pub fn new(client: Client, instances: Arc<OperatorInstances>) -> Self {
-        Self { client, instances }
+        Self {
+            client,
+            instances,
+            namespace: None,
+        }
+    }
+
+    /// Lists namespaced kinds in `namespace` only (`watch.namespace`: the
+    /// chart then grants a Role there, a cluster-wide list is refused).
+    pub fn with_namespace(mut self, namespace: Option<String>) -> Self {
+        self.namespace = namespace;
+        self
+    }
+
+    /// A namespaced kind's API over the watched scope.
+    fn scoped<K>(&self) -> Api<K>
+    where
+        K: Resource<Scope = k8s_openapi::NamespaceResourceScope, DynamicType = ()>,
+    {
+        match &self.namespace {
+            Some(ns) => Api::namespaced(self.client.clone(), ns),
+            None => Api::all(self.client.clone()),
+        }
     }
 
     /// The NetBird server `instance` reaches ([`server_key`]), `None` when
@@ -75,20 +98,20 @@ fn ref_state(status: Option<&Status>) -> RefState {
         ready: is_ready(status),
         instance: status.and_then(|s| s.instance.clone()),
         resources: Default::default(),
+        remote_name: None,
     }
 }
 
 /// The CRs of `K` whose status records `remote_id`, with the instance
 /// they record.
 async fn claimants_of<K>(
-    client: &Client,
+    api: Api<K>,
     remote_id: &str,
     status: fn(&K) -> Option<&Status>,
 ) -> Result<Vec<(String, Option<BoundInstance>)>, ClusterError>
 where
     K: Resource<DynamicType = ()> + Clone + std::fmt::Debug + serde::de::DeserializeOwned,
 {
-    let api: Api<K> = Api::all(client.clone());
     Ok(api
         .list(&ListParams::default())
         .await
@@ -116,24 +139,42 @@ impl ClusterReader for KubeClusterReader {
         remote_id: &str,
         instance: &BoundInstance,
     ) -> Result<Vec<String>, ClusterError> {
-        let (c, id) = (&self.client, remote_id);
+        let id = remote_id;
         let found = match kind {
-            "NetbirdGroup" => claimants_of::<NetbirdGroup>(c, id, |k| k.status.as_ref()).await,
+            "NetbirdGroup" => {
+                claimants_of::<NetbirdGroup>(Api::all(self.client.clone()), id, |k| {
+                    k.status.as_ref()
+                })
+                .await
+            }
             "NetbirdAccountSettings" => {
-                claimants_of::<NetbirdAccountSettings>(c, id, |k| k.status.as_ref()).await
+                claimants_of::<NetbirdAccountSettings>(Api::all(self.client.clone()), id, |k| {
+                    k.status.as_ref()
+                })
+                .await
             }
             "NetbirdIdentityProvider" => {
-                claimants_of::<NetbirdIdentityProvider>(c, id, |k| k.status.as_ref()).await
+                claimants_of::<NetbirdIdentityProvider>(Api::all(self.client.clone()), id, |k| {
+                    k.status.as_ref()
+                })
+                .await
             }
             "NetbirdSetupKey" => {
-                claimants_of::<NetbirdSetupKey>(c, id, |k| k.status.as_ref()).await
+                claimants_of::<NetbirdSetupKey>(self.scoped(), id, |k| k.status.as_ref()).await
             }
-            "NetbirdPolicy" => claimants_of::<NetbirdPolicy>(c, id, |k| k.status.as_ref()).await,
-            "NetbirdRoute" => claimants_of::<NetbirdRoute>(c, id, |k| k.status.as_ref()).await,
+            "NetbirdPolicy" => {
+                claimants_of::<NetbirdPolicy>(self.scoped(), id, |k| k.status.as_ref()).await
+            }
+            "NetbirdRoute" => {
+                claimants_of::<NetbirdRoute>(self.scoped(), id, |k| k.status.as_ref()).await
+            }
             "NetbirdNameserverGroup" => {
-                claimants_of::<NetbirdNameserverGroup>(c, id, |k| k.status.as_ref()).await
+                claimants_of::<NetbirdNameserverGroup>(self.scoped(), id, |k| k.status.as_ref())
+                    .await
             }
-            "NetbirdNetwork" => claimants_of::<NetbirdNetwork>(c, id, |k| k.status.as_ref()).await,
+            "NetbirdNetwork" => {
+                claimants_of::<NetbirdNetwork>(self.scoped(), id, |k| k.status.as_ref()).await
+            }
             other => Err(ClusterError(format!("no claims are kept for {other}"))),
         }?;
         let server = self.server_of(instance).await;
@@ -156,7 +197,7 @@ impl ClusterReader for KubeClusterReader {
         name: &str,
         instance: &BoundInstance,
     ) -> Result<Vec<String>, ClusterError> {
-        let api: Api<NetbirdPolicy> = Api::all(self.client.clone());
+        let api: Api<NetbirdPolicy> = self.scoped();
         let server = self.server_of(instance).await;
         let mut named = Vec::new();
         for p in api
@@ -197,7 +238,10 @@ impl ClusterReader for KubeClusterReader {
             .get_opt(name)
             .await
             .map_err(kube_error)?
-            .map(|g| ref_state(g.status.as_ref())))
+            .map(|g| RefState {
+                remote_name: Some(g.remote_name()),
+                ..ref_state(g.status.as_ref())
+            }))
     }
 
     async fn network(&self, namespace: &str, name: &str) -> Result<Option<RefState>, ClusterError> {

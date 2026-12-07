@@ -208,6 +208,8 @@ pub struct RefState {
     pub instance: Option<BoundInstance>,
     /// A `NetbirdNetwork`: its resources, by name.
     pub resources: BTreeMap<String, ResourceRef>,
+    /// A `NetbirdGroup`: its NetBird name (`displayName`, else its own).
+    pub remote_name: Option<String>,
 }
 
 /// What the webhook and the reconcilers read of an instance.

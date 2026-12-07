@@ -20,7 +20,7 @@ pub mod reconcile_objects;
 pub mod reconcile_setup_key;
 
 use api::common::{GroupRef, InstanceRef};
-use domain::allow_list::{self, Decision};
+use domain::allow_list::{self, Decision, Effect};
 use domain::error::ReasonCode;
 use std::collections::BTreeMap;
 
@@ -202,13 +202,15 @@ pub async fn instance_ready(env: &Env<'_>) -> Result<(), Failure> {
 /// D7, for a namespaced CR bound to a cluster instance: the kind in its
 /// namespace (`NamespaceNotAllowed`), then the groups it enters
 /// (`GroupNotAllowed`) and the single peers it names. A local instance is
-/// bounded by its namespace's own token instead.
-pub async fn enforce(
+/// bounded by its namespace's own token instead. `cluster` reads the
+/// NetBird names of the `NetbirdGroup`s referenced (`None`: not checked).
+pub async fn enforce<'g>(
     policies: &Policies,
+    cluster: Option<&dyn ClusterReader>,
     instance: Option<&BoundInstance>,
     namespace: &str,
     kind: allow_list::Kind,
-    (groups, peers): (&[String], &[String]),
+    (groups, peers): (impl IntoIterator<Item = &'g GroupRef>, &[String]),
 ) -> Result<(), Failure> {
     if instance.is_some_and(|i| !i.governed_by_policy()) {
         return Ok(());
@@ -223,17 +225,56 @@ pub async fn enforce(
     if let Decision::Denied(why) = allow_list::evaluate(namespace, kind, &[], &[], &rules) {
         return Err(Failure::new(ReasonCode::NamespaceNotAllowed, why));
     }
-    match allow_list::evaluate(namespace, kind, groups, peers, &rules) {
+    let refs: Vec<&GroupRef> = groups.into_iter().collect();
+    // A Deny rule naming a group by its NetBird name holds for a `{name}`
+    // reference to it too; Allow rules keep matching the names they list.
+    let aliases = netbird_names(cluster, &refs).await?;
+    if !aliases.is_empty() {
+        let any = allow_list::rule(vec!["*".into()], vec![kind], None, None, Effect::Allow);
+        let denies: Vec<allow_list::Rule> = (rules.iter().flatten())
+            .filter(|r| r.effect == Effect::Deny)
+            .cloned()
+            .chain([any])
+            .collect();
+        if let Decision::Denied(why) =
+            allow_list::evaluate(namespace, kind, &aliases, peers, &[denies])
+        {
+            return Err(Failure::new(ReasonCode::GroupNotAllowed, why));
+        }
+    }
+    let groups = policy_names(refs);
+    match allow_list::evaluate(namespace, kind, &groups, peers, &rules) {
         Decision::Allowed => Ok(()),
         Decision::Denied(why) => Err(Failure::new(ReasonCode::GroupNotAllowed, why)),
     }
 }
 
 /// The names a policy sees of the groups a CR enters.
-pub fn policy_names<'g>(refs: impl IntoIterator<Item = &'g GroupRef>) -> Vec<String> {
+fn policy_names<'g>(refs: impl IntoIterator<Item = &'g GroupRef>) -> Vec<String> {
     refs.into_iter()
         .map(|r| r.policy_name().to_string())
         .collect()
+}
+
+/// The NetBird names of the `NetbirdGroup`s among `refs` that differ from
+/// their CR name. A group not found has none yet (its reference fails).
+async fn netbird_names(
+    cluster: Option<&dyn ClusterReader>,
+    refs: &[&GroupRef],
+) -> Result<Vec<String>, Failure> {
+    let Some(cluster) = cluster else {
+        return Ok(Vec::new());
+    };
+    let mut names = Vec::new();
+    for name in refs.iter().filter_map(|r| r.name.as_deref()) {
+        let state = cluster.group(name).await.map_err(cluster_failure)?;
+        if let Some(remote) = state.and_then(|s| s.remote_name)
+            && remote != name
+        {
+            names.push(remote);
+        }
+    }
+    Ok(names)
 }
 
 /// Resolves group references to NetBird ids (D4): a `NetbirdGroup` by its
@@ -417,7 +458,8 @@ pub async fn sync_own(
     sync_own_or_create(env, kind, remote_id, desired, desired).await
 }
 
-/// [`sync_or_create`] for the CR's own object, recording a created id. A
+/// [`sync`] for the CR's own object, creating from `created` (a
+/// write-only field sent at creation only, such as a client secret), recording a created id. A
 /// creation whose answer was lost is checked against NetBird (see
 /// [`lost_create`]).
 pub async fn sync_own_or_create(
@@ -437,7 +479,13 @@ pub async fn sync_own_or_create(
         }
         Err(e) => return Err(e.into()),
     };
-    record_id(env, &new.id).await?;
+    if let Err(f) = record_id(env, &new.id).await {
+        // Never an object nobody records: deleted, or else returned so
+        // the pass's final status write records it.
+        if env.gateway.delete(kind, &new.id).await.is_ok() {
+            return Err(f);
+        }
+    }
     Ok(Synced {
         id: new.id,
         write: Some(RemoteWrite::Created),
@@ -508,20 +556,8 @@ pub async fn sync(
     remote_id: Option<&str>,
     desired: &Object,
 ) -> Result<Synced, Failure> {
-    sync_or_create(gateway, kind, remote_id, desired, desired).await
-}
-
-/// [`sync`], creating from `created` (a write-only field sent at creation
-/// only, such as a client secret) when the object is new or gone.
-pub async fn sync_or_create(
-    gateway: &dyn RemoteGateway,
-    kind: &Kind,
-    remote_id: Option<&str>,
-    desired: &Object,
-    created: &Object,
-) -> Result<Synced, Failure> {
     let Some((id, remote)) = recorded_object(gateway, kind, remote_id).await? else {
-        let created = gateway.create(kind, created).await?;
+        let created = gateway.create(kind, desired).await?;
         return Ok(Synced {
             id: created.id,
             write: Some(RemoteWrite::Created),
@@ -648,6 +684,32 @@ mod tests {
 
     fn reason<T: std::fmt::Debug>(r: Result<T, Failure>) -> ReasonCode {
         r.unwrap_err().reason
+    }
+
+    struct Unrecorded;
+
+    #[async_trait::async_trait]
+    impl crate::ports::StatusRecorder for Unrecorded {
+        async fn record(&self, _fields: serde_json::Value) -> Result<(), String> {
+            Err("apiserver unavailable".into())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_created_id_the_status_cant_take_is_never_left_behind() {
+        let world = World::default();
+        let env = Env {
+            status: &Unrecorded,
+            ..world.env()
+        };
+        let group = Object::Group(Group { name: "g".into() });
+        // Deleted at once: the failure says why, nothing stays in NetBird.
+        assert!(sync_own(&env, &Kind::Group, None, &group).await.is_err());
+        assert!(world.gateway.ids(&Kind::Group).await.unwrap().is_empty());
+        // Not deletable either: returned, so the final status write has it.
+        world.gateway.fail_deletes(true);
+        let synced = sync_own(&env, &Kind::Group, None, &group).await.unwrap();
+        assert_eq!(world.gateway.ids(&Kind::Group).await.unwrap(), [synced.id]);
     }
 
     #[tokio::test]

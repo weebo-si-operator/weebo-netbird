@@ -20,7 +20,7 @@ use domain::model::{Group, Kind, Object, SetupKey, SetupKeyType};
 use importer::{Importer, RunOptions};
 use k8s_openapi::ByteString;
 use k8s_openapi::api::core::v1::Secret;
-use kube::api::{Api, PostParams};
+use kube::api::{Api, Patch, PatchParams, PostParams};
 use kube::{Client, ResourceExt};
 use testkit::{FakeGateway, StaticGatewayFactory};
 
@@ -140,10 +140,18 @@ async fn paused_crs_are_bound_to_their_ids_without_rotation() {
             ..Default::default()
         })
         .await;
-    assert_eq!(report.planned, 3, "{:#?}", report.lines);
+    assert_eq!(report.planned, 1, "{:#?}", report.lines);
     assert_eq!(
-        report.summary.failed, 1,
-        "the swapped key: {:#?}",
+        report.summary.failed, 3,
+        "the swapped key, the two groups waiting for one id: {:#?}",
+        report.lines
+    );
+    assert!(
+        report
+            .lines
+            .iter()
+            .any(|l| l.contains("also wait(s) to import")),
+        "{:#?}",
         report.lines
     );
     assert!(
@@ -160,6 +168,15 @@ async fn paused_crs_are_bound_to_their_ids_without_rotation() {
     let secrets: Api<Secret> = Api::namespaced(client.clone(), "default");
     assert!(secrets.get("ci").await.unwrap().labels().is_empty());
 
+    // One CR per NetBird object: `dup` gives it up, as the error says.
+    let pause = |id: Option<&str>| {
+        Patch::Merge(serde_json::json!({"metadata": {"annotations": {PENDING: id}}}))
+    };
+    groups
+        .patch("dup", &PatchParams::default(), &pause(None))
+        .await
+        .unwrap();
+
     // The import.
     let report = importer
         .run(&RunOptions {
@@ -168,29 +185,13 @@ async fn paused_crs_are_bound_to_their_ids_without_rotation() {
         })
         .await;
     assert_eq!(report.summary.adopted, 2, "{:#?}", report.lines);
-    assert_eq!(report.summary.failed, 2, "{:#?}", report.lines);
-    assert!(
-        report
-            .lines
-            .iter()
-            .any(|l| l.contains("RemoteObjectClaimed")),
-        "the second claim on the group: {:#?}",
-        report.lines
-    );
+    assert_eq!(report.summary.failed, 1, "{:#?}", report.lines);
 
     let devs = groups.get("devs").await.unwrap();
     assert!(!devs.annotations().contains_key(PENDING));
     let status = devs.status.unwrap();
     assert_eq!(status.remote_id.as_deref(), Some(group_id.as_str()));
     assert_eq!(status.instance.unwrap().name, "main");
-    assert!(
-        groups
-            .get("dup")
-            .await
-            .unwrap()
-            .annotations()
-            .contains_key(PENDING)
-    );
 
     let ci = keys.get("ci").await.unwrap();
     assert!(!ci.annotations().contains_key(PENDING));
@@ -214,7 +215,82 @@ async fn paused_crs_are_bound_to_their_ids_without_rotation() {
     assert!(swapped.annotations().contains_key(PENDING));
     assert!(secrets.get("swapped").await.unwrap().labels().is_empty());
 
-    // A re-run finds nothing left with an id but the refused ones.
+    // A re-run finds nothing left with an id but the refused ones; an id
+    // another CR already records is refused.
+    groups
+        .patch("dup", &PatchParams::default(), &pause(Some(&group_id)))
+        .await
+        .unwrap();
     let report = importer.run(&RunOptions::default()).await;
     assert_eq!(report.summary.adopted, 0, "{:#?}", report.lines);
+    assert!(
+        report
+            .lines
+            .iter()
+            .any(|l| l.contains("RemoteObjectClaimed")),
+        "the second claim on the group: {:#?}",
+        report.lines
+    );
+}
+
+#[tokio::test]
+async fn a_secret_changed_since_the_plan_is_not_claimed() {
+    use api::common::SecretTarget;
+    use application::ports::SecretOwner;
+    use application::use_cases::import::{Held, Look};
+    use importer::targets::Targets;
+
+    rustls::crypto::aws_lc_rs::default_provider()
+        .install_default()
+        .ok();
+    let cluster = testkit::envtest::start().await;
+    let client = cluster.client();
+    let owner = SecretOwner {
+        kind: "NetbirdSetupKey",
+        namespace: Some("default"),
+        name: "ci",
+        formerly: None,
+    };
+    let targets = Targets {
+        client: &client,
+        vault: None,
+    };
+    let target = SecretTarget {
+        name: "ci-key".into(),
+        ..Default::default()
+    };
+    secret(&client, "ci-key", VALUE).await;
+    let held = targets.look(&target, "NB_SETUP_KEY", &owner).await.unwrap();
+    assert_eq!(held, Held::Free(Some(VALUE.into())));
+    let looked = Look {
+        target: target.clone(),
+        key: "NB_SETUP_KEY".into(),
+        held,
+    };
+
+    // Another value written between the plan and the claim.
+    let secrets: Api<Secret> = Api::namespaced(client.clone(), "default");
+    let mut changed = secrets.get("ci-key").await.unwrap();
+    changed
+        .data
+        .as_mut()
+        .unwrap()
+        .insert("NB_SETUP_KEY".into(), ByteString(b"ZZZZZ-swapped".to_vec()));
+    secrets
+        .replace("ci-key", &PostParams::default(), &changed)
+        .await
+        .unwrap();
+    let refused = targets.claim(&looked, &owner).await.unwrap_err();
+    assert!(refused.contains("changed since the plan"), "{refused}");
+    let after = secrets.get("ci-key").await.unwrap();
+    assert!(after.annotations().is_empty(), "no owner recorded");
+
+    // Unchanged since a fresh look: claimed, its value kept.
+    let held = targets.look(&target, "NB_SETUP_KEY", &owner).await.unwrap();
+    let looked = Look { held, ..looked };
+    targets.claim(&looked, &owner).await.unwrap();
+    assert_eq!(
+        targets.look(&target, "NB_SETUP_KEY", &owner).await.unwrap(),
+        Held::Ours(Some("ZZZZZ-swapped".into()))
+    );
 }

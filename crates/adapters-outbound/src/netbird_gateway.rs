@@ -23,6 +23,15 @@ struct WithId {
     id: Option<String>,
 }
 
+/// What a setup key's creation answers, as far as the operator reads it:
+/// the rest of the key is read back later, a field NetBird changes there
+/// must not lose the value of a key it created.
+#[derive(serde::Deserialize)]
+struct CreatedKey {
+    id: Option<String>,
+    key: Option<String>,
+}
+
 /// An object of a list, by id and name.
 #[derive(serde::Deserialize)]
 struct Listed {
@@ -367,8 +376,10 @@ fn token_of(t: m::Token) -> Token {
     }
 }
 
+/// A creation answered without an id may still have created the object:
+/// `Unavailable`, so the reconcile looks for it (D5) before creating again.
 fn id_of(id: Option<String>, what: &str) -> Result<String, GatewayError> {
-    id.ok_or_else(|| GatewayError::Api(format!("{what}: NetBird returned no id")))
+    id.ok_or_else(|| GatewayError::Unavailable(format!("{what}: NetBird returned no id")))
 }
 
 impl NetbirdGateway {
@@ -397,10 +408,12 @@ impl NetbirdGateway {
         body: &B,
     ) -> Result<T, GatewayError> {
         let what = segments.join("/");
-        self.client
-            .post(segments, body)
-            .await
-            .map_err(|e| error(&what, e))
+        self.client.post(segments, body).await.map_err(|e| match e {
+            // The POST went through, its answer is unreadable: the object
+            // may exist, handled as a lost answer (D5).
+            Error::Decode(_) => GatewayError::Unavailable(format!("{what}: {e}")),
+            e => error(&what, e),
+        })
     }
 
     async fn put<B: serde::Serialize>(
@@ -536,10 +549,12 @@ impl RemoteGateway for NetbirdGateway {
                     ephemeral: k.ephemeral,
                     allow_extra_dns_labels: k.allow_extra_dns_labels,
                 };
-                let key: m::SetupKey = self.post(&at, &body).await?;
+                let key: CreatedKey = self.post(&at, &body).await?;
                 let created = Created {
                     id: id(key.id)?,
-                    secret: Some(key.key),
+                    secret: Some(key.key.filter(|k| !k.is_empty()).ok_or_else(|| {
+                        GatewayError::Unavailable(format!("{what}: NetBird returned no key"))
+                    })?),
                 };
                 // Created revoked: NetBird has no such field at creation.
                 if k.revoked {
@@ -710,11 +725,7 @@ impl RemoteGateway for NetbirdGateway {
     }
 
     async fn groups(&self) -> Result<Vec<Named>, GatewayError> {
-        let groups: Vec<m::Group> = self.get(&["groups"]).await?;
-        Ok(groups
-            .into_iter()
-            .filter_map(|g| g.id.map(|id| Named { id, name: g.name }))
-            .collect())
+        self.named(&Kind::Group).await
     }
 
     async fn peers(&self) -> Result<Vec<Named>, GatewayError> {

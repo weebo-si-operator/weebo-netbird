@@ -227,7 +227,7 @@ async fn kube_adapters_read_instances_secrets_and_claims() {
     assert!(e.0.contains("caSecretRef"), "{e}");
 
     // The cluster reader.
-    let reader = KubeClusterReader::new(client.clone(), instances);
+    let reader = KubeClusterReader::new(client.clone(), instances.clone());
     assert!(
         reader
             .instance_settings(&cluster_instance("gone"))
@@ -424,6 +424,7 @@ async fn kube_adapters_read_instances_secrets_and_claims() {
     let admins = reader.group("admins").await.unwrap().unwrap();
     assert_eq!(admins.remote_id.as_deref(), Some("g-1"));
     assert!(!admins.ready);
+    assert_eq!(admins.remote_name.as_deref(), Some("admins"));
     assert!(reader.network(NS, "absent").await.unwrap().is_none());
     assert!(reader.policies().await.unwrap().is_empty());
 
@@ -448,5 +449,46 @@ async fn kube_adapters_read_instances_secrets_and_claims() {
             .await
             .unwrap()
             .is_empty()
+    );
+
+    // `watch.namespace`: namespaced kinds are listed in that namespace only
+    // (the chart grants a Role there, a cluster-wide list is refused).
+    Api::<api::NetbirdPolicy>::namespaced(client.clone(), NS)
+        .patch_status(
+            "db-access",
+            &PatchParams::default(),
+            &Patch::Merge(json!({"status": {"remoteId": "p-1"}})),
+        )
+        .await
+        .unwrap();
+    let claim = ["NetbirdPolicy/default/db-access".to_string()];
+    assert_eq!(
+        reader.claimants("NetbirdPolicy", "p-1", &nb).await.unwrap(),
+        claim
+    );
+    let scoped = |ns: &str| {
+        KubeClusterReader::new(client.clone(), instances.clone()).with_namespace(Some(ns.into()))
+    };
+    assert_eq!(
+        scoped(NS)
+            .claimants("NetbirdPolicy", "p-1", &nb)
+            .await
+            .unwrap(),
+        claim
+    );
+    assert!(
+        scoped("team")
+            .claimants("NetbirdPolicy", "p-1", &nb)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    // Cluster-scoped kinds are still read cluster-wide.
+    assert_eq!(
+        scoped("team")
+            .claimants("NetbirdGroup", "g-1", &nb)
+            .await
+            .unwrap(),
+        reader.claimants("NetbirdGroup", "g-1", &nb).await.unwrap()
     );
 }

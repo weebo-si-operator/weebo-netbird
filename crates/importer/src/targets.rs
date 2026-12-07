@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use adapters_outbound::secret_store_factory::MANAGED_BY;
 use api::common::{SecretStoreBackend, SecretTarget};
 use application::ports::SecretOwner;
-use application::use_cases::import::Held;
+use application::use_cases::import::{Held, Look};
 use k8s_openapi::api::core::v1::Secret;
 use kube::api::{Patch, PatchParams};
 use kube::{Api, Client, ResourceExt};
@@ -48,15 +48,24 @@ impl Targets<'_> {
         }
     }
 
-    /// Records `owner` on a free `target`, its value untouched.
-    pub async fn claim(
-        &self,
-        target: &SecretTarget,
-        key: &str,
-        owner: &SecretOwner<'_>,
-    ) -> Result<(), String> {
+    /// Records `owner` on a target found free by `looked`, its value
+    /// untouched. A target that changed since (another owner, another
+    /// value: one the plan never checked) is refused.
+    pub async fn claim(&self, looked: &Look, owner: &SecretOwner<'_>) -> Result<(), String> {
+        let (target, key) = (&looked.target, looked.key.as_str());
+        let (held, version) = match target.backend {
+            SecretStoreBackend::Kubernetes => self.read_kubernetes(target, key, owner).await?,
+            SecretStoreBackend::Vault => (self.look_vault(target, key, owner).await?, None),
+        };
+        // Never the values in the message: they are setup keys.
+        if held != looked.held {
+            return Err(format!(
+                "secret target {:?} changed since the plan: run the import again",
+                target.name
+            ));
+        }
         match target.backend {
-            SecretStoreBackend::Kubernetes => self.claim_kubernetes(target, owner).await,
+            SecretStoreBackend::Kubernetes => self.claim_kubernetes(target, owner, version).await,
             SecretStoreBackend::Vault => self.claim_vault(target, key, owner).await,
         }
     }
@@ -67,6 +76,16 @@ impl Targets<'_> {
         key: &str,
         owner: &SecretOwner<'_>,
     ) -> Result<Held, String> {
+        Ok(self.read_kubernetes(target, key, owner).await?.0)
+    }
+
+    /// What the Secret holds, and its resourceVersion (`None`: absent).
+    async fn read_kubernetes(
+        &self,
+        target: &SecretTarget,
+        key: &str,
+        owner: &SecretOwner<'_>,
+    ) -> Result<(Held, Option<String>), String> {
         let ns = namespace(target, owner)?;
         let api: Api<Secret> = Api::namespaced(self.client.clone(), ns);
         let Some(secret) = api
@@ -74,7 +93,7 @@ impl Targets<'_> {
             .await
             .map_err(|e| format!("reading Secret {ns}/{}: {e}", target.name))?
         else {
-            return Ok(Held::Free(None));
+            return Ok((Held::Free(None), None));
         };
         let value = secret
             .data
@@ -87,7 +106,7 @@ impl Targets<'_> {
         let recorded = secret.annotations().get(api::SECRET_OWNER_ANNOTATION);
         // The kit's own rules (`K8sSecretStore`): label + this owner, or
         // the label alone, is ours; anything else marked is someone else's.
-        Ok(match (label, recorded) {
+        let held = match (label, recorded) {
             (Some(MANAGED_BY), Some(id)) if owner.is(id) => Held::Ours(value),
             (Some(MANAGED_BY), None) => Held::Ours(value),
             // A claim cut halfway (annotation, no label): claimed again.
@@ -95,30 +114,28 @@ impl Targets<'_> {
             (_, Some(id)) => Held::Foreign(id.clone()),
             (Some(by), None) => Held::Foreign(format!("managed by {by}")),
             (None, None) => Held::Free(value),
-        })
+        };
+        Ok((held, secret.resource_version()))
     }
 
     async fn claim_kubernetes(
         &self,
         target: &SecretTarget,
         owner: &SecretOwner<'_>,
+        version: Option<String>,
     ) -> Result<(), String> {
         let ns = namespace(target, owner)?;
         let api: Api<Secret> = Api::namespaced(self.client.clone(), ns);
         let what = format!("Secret {ns}/{}", target.name);
         // Absent: the operator creates it (a --rotate import).
-        let Some(secret) = api
-            .get_opt(&target.name)
-            .await
-            .map_err(|e| format!("reading {what}: {e}"))?
-        else {
+        let Some(version) = version else {
             return Ok(());
         };
-        // Guarded by the resourceVersion just read: a Secret changed since
-        // the look is not claimed.
+        // Guarded by the resourceVersion of the read checked against the
+        // plan: a Secret changed since is not claimed.
         let patch = json!({
             "metadata": {
-                "resourceVersion": secret.resource_version(),
+                "resourceVersion": version,
                 "labels": { MANAGED_BY_LABEL: MANAGED_BY },
                 "annotations": { api::SECRET_OWNER_ANNOTATION: owner.id() },
             }

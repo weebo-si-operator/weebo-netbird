@@ -142,6 +142,9 @@ D27 masked prefix, rate-limit answer, each kind's CRUD.
   enters (traffic flows to them too). A route's or a network router's
   single `peer` is a second dimension, `allowedPeers`: an `Allow` rule
   that sets `allowedGroups` allows no named peer but those it lists.
+  A `Deny` rule also matches a `{name}` group reference by the group's
+  NetBird name (`displayName`): `weebo_admin` stays denied however it is
+  referenced; `Allow` rules match the names they list only.
 - **D10 (rotation)**: a new key is recorded (`remoteId`,
   `status.retiredKeyIds`) through `env.status` right after its creation.
   A rotation cut short once some targets hold the new key (a later target

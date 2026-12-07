@@ -25,7 +25,7 @@ use application::use_cases::admission::{
     check_policy, check_removed_resources, check_route, check_setup_key, groups_of_network,
     groups_of_policy, groups_of_route, peers_of_network, peers_of_route,
 };
-use application::use_cases::{enforce, policy_names};
+use application::use_cases::enforce;
 use axum::Router;
 use domain::Failure;
 use domain::allow_list::Kind;
@@ -130,6 +130,7 @@ impl Admission for WebhookState {
                     },
                 )
                 .await
+                .map(drop)
             }
             "NetbirdPolicy" => {
                 let cr: api::NetbirdPolicy = parse(object)?;
@@ -142,9 +143,7 @@ impl Admission for WebhookState {
                     peers: Vec::new(),
                     targets: Vec::new(),
                 };
-                let instance = self.resolve(namespace, &reviewed).await;
-                self.check(namespace, reviewed).await?;
-                match instance {
+                match self.check(namespace, reviewed).await? {
                     Some(instance) => self.unique_policy_name(namespace, &cr, &instance).await,
                     None => Ok(()),
                 }
@@ -164,6 +163,7 @@ impl Admission for WebhookState {
                     },
                 )
                 .await
+                .map(drop)
             }
             "NetbirdNameserverGroup" => {
                 let cr: api::NetbirdNameserverGroup = parse(object)?;
@@ -180,6 +180,7 @@ impl Admission for WebhookState {
                     },
                 )
                 .await
+                .map(drop)
             }
             "NetbirdNetwork" => {
                 let cr: api::NetbirdNetwork = parse(object)?;
@@ -211,24 +212,27 @@ impl Admission for WebhookState {
 }
 
 impl WebhookState {
-    async fn check(&self, namespace: &str, cr: Reviewed<'_>) -> Result<(), Denial<ReasonCode>> {
+    /// The D7 and secret target checks; the instance they resolved.
+    async fn check(
+        &self,
+        namespace: &str,
+        cr: Reviewed<'_>,
+    ) -> Result<Option<BoundInstance>, Denial<ReasonCode>> {
         let instance = self.resolve(namespace, &cr).await;
-        let groups = policy_names(cr.groups.iter().copied());
         enforce(
             self.policies.as_ref(),
+            self.cluster.as_deref(),
             instance.as_ref(),
             namespace,
             cr.kind,
-            (&groups, &cr.peers),
+            (cr.groups.iter().copied(), &cr.peers),
         )
         .await
         .map_err(denied)?;
-        match &instance {
-            Some(instance) if !cr.targets.is_empty() => {
-                self.check_targets(namespace, &cr.targets, instance).await
-            }
-            _ => Ok(()),
+        if let Some(on) = instance.as_ref().filter(|_| !cr.targets.is_empty()) {
+            self.check_targets(namespace, &cr.targets, on).await?;
         }
+        Ok(instance)
     }
 
     async fn resolve(&self, namespace: &str, cr: &Reviewed<'_>) -> Option<BoundInstance> {

@@ -97,6 +97,7 @@ impl Importable for NetbirdGroup {
                 ready: true,
                 instance: status.instance,
                 resources: BTreeMap::new(),
+                remote_name: Some(self.remote_name()),
             },
         );
     }
@@ -157,6 +158,7 @@ impl Importable for NetbirdNetwork {
             ready: true,
             instance: status.instance,
             resources,
+            remote_name: None,
         };
         planned.networks.insert(key, state);
     }
@@ -301,7 +303,7 @@ pub enum Held {
 
 /// A secret target as the importer found it: the key the value is under,
 /// and what it holds.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Look {
     pub target: SecretTarget,
     pub key: String,
@@ -319,8 +321,9 @@ pub struct Plan {
     pub drift: Vec<String>,
     pub warnings: Vec<String>,
     /// The setup key's targets to take over (record this CR as owner of
-    /// the value under `key`, never rewriting it).
-    pub claims: Vec<(SecretTarget, String)>,
+    /// the value under `key`, never rewriting it), as they were looked at:
+    /// one changed since is not taken.
+    pub claims: Vec<Look>,
 }
 
 /// Options of an import run.
@@ -423,7 +426,7 @@ pub async fn plan<K: Importable>(
     for look in looks {
         let value = check_value(look, prefix, options.rotate)?;
         if let Held::Free(_) = look.held {
-            claims.push((look.target.clone(), look.key.clone()));
+            claims.push(look.clone());
         }
         held.push((
             look.target.clone(),
@@ -450,7 +453,6 @@ pub async fn plan<K: Importable>(
     let cluster = Importing {
         inner: env.cluster,
         planned,
-        instance: env.instance,
     };
     let store = env
         .stores
@@ -473,7 +475,18 @@ pub async fn plan<K: Importable>(
         .await;
     let writes = dry.writes.into_inner().unwrap_or_else(|p| p.into_inner());
     match outcome.ready {
-        Err(f) if f.reason == ReasonCode::DisruptiveUpdateRefused => return Err(f),
+        // D7: a CR its namespace may not have must never seed a `remoteId`
+        // (deleting it would then delete another's object).
+        Err(f)
+            if matches!(
+                f.reason,
+                ReasonCode::DisruptiveUpdateRefused
+                    | ReasonCode::NamespaceNotAllowed
+                    | ReasonCode::GroupNotAllowed
+            ) =>
+        {
+            return Err(f);
+        }
         Err(f) => warnings.push(format!(
             "the first reconcile will fail until fixed: {}: {}",
             f.reason.as_str(),
@@ -602,7 +615,6 @@ impl RemoteGateway for DryRun<'_> {
 struct Importing<'a> {
     inner: &'a dyn ClusterReader,
     planned: &'a Planned,
-    instance: &'a BoundInstance,
 }
 
 /// The groups (by name) and networks (by namespace and name) a run has
@@ -615,9 +627,10 @@ pub struct Planned {
 
 impl Importing<'_> {
     fn ready(&self, state: Option<&RefState>) -> Option<RefState> {
+        // The instance recorded when it was planned: a reference from
+        // another instance stays refused.
         state.map(|s| RefState {
             ready: true,
-            instance: Some(self.instance.clone()),
             ..s.clone()
         })
     }
@@ -903,6 +916,23 @@ mod tests {
             .await
             .unwrap();
         assert!(owned.claims.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_cr_its_namespace_may_not_have_is_refused() {
+        let world = World::default();
+        let (id, value) = seeded_key(&world, false);
+        world
+            .cluster
+            .set_policies(vec![vec![api::namespace_policy::NamespaceRule {
+                namespaces: vec!["vpn".into()],
+                allowed_kinds: vec![api::namespace_policy::NamespacedKind::NetbirdRoute],
+                allowed_groups: None,
+                allowed_peers: None,
+                effect: Default::default(),
+            }]]);
+        let refused = plan_key(&world, &id, Held::Free(Some(value)), false).await;
+        assert_eq!(refused.unwrap_err().reason, ReasonCode::NamespaceNotAllowed);
     }
 
     #[tokio::test]
@@ -1213,7 +1243,6 @@ mod tests {
         let cluster = Importing {
             inner: &world.cluster,
             planned: &planned,
-            instance: &world.instance,
         };
         let secret: api::common::SecretKeyRef =
             serde_json::from_value(serde_json::json!({"namespace": "ns", "name": "s", "key": "k"}))
