@@ -189,6 +189,18 @@ async fn paused_crs_are_bound_to_their_ids_without_rotation() {
 
     let devs = groups.get("devs").await.unwrap();
     assert!(!devs.annotations().contains_key(PENDING));
+    // Its spec stays its author's: the importer manages no field of it.
+    assert!(
+        devs.managed_fields().iter().all(|m| {
+            m.manager.as_deref() != Some("weebo-netbird-importer")
+                || !m
+                    .fields_v1
+                    .as_ref()
+                    .is_some_and(|f| f.0.get("f:spec").is_some())
+        }),
+        "{:#?}",
+        devs.managed_fields()
+    );
     let status = devs.status.unwrap();
     assert_eq!(status.remote_id.as_deref(), Some(group_id.as_str()));
     assert_eq!(status.instance.unwrap().name, "main");

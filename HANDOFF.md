@@ -9,8 +9,10 @@ production-readiness review: setup keys, token rotation, metered gateway,
 canonical values, pinned peers, one server per URL, guides, e2e on kind,
 perf harness. Not deployed anywhere yet (target: weebo5's `vpn`
 namespace, RFC phase 1).
-On weebo-operator-kit **v0.36.0** (`SecretStore::read`, Vault targets
-merged into the path with `owner-keys`).
+On weebo-operator-kit **v0.38.0** (`SecretStore::read`, Vault targets
+merged into the path with `owner-keys`; since v0.38.0 an unclaimed Vault
+path keeps its keys and custom metadata, and the importer's adoption
+leaves a paused CR's spec alone).
 Design: weebo-operator-kit `docs/rfc-0010-netbird.md`. Spike findings:
 `docs/spike.md`.
 
