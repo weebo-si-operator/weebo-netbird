@@ -16,7 +16,7 @@ use domain::{Drift, Failure, RemoteWrite};
 use super::admission::{check_network, groups_of_network, peers_of_network};
 use super::{
     Env, Groups, Outcome, Peers, Reconcile, cleanup_one, delete, enforce, instance_ready, invalid,
-    namespace_of, policy_names, recorded_id, sync, sync_own,
+    namespace_of, recorded_id, sync, sync_own,
 };
 
 /// What the network and its parts ended on, kept on a failure too: the
@@ -266,13 +266,13 @@ impl Reconcile for NetbirdNetwork {
         let result = async {
             check_network(&self.spec).map_err(invalid)?;
             instance_ready(env).await?;
-            let groups = policy_names(groups_of_network(&self.spec));
             enforce(
                 env.policies,
+                Some(env.cluster),
                 Some(env.instance),
                 namespace_of(&self.metadata),
                 allow_list::Kind::Network,
-                (&groups, &peers_of_network(&self.spec)),
+                (groups_of_network(&self.spec), &peers_of_network(&self.spec)),
             )
             .await?;
             sync_all(self, env, &mut parts).await

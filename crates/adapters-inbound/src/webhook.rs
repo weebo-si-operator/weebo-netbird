@@ -25,7 +25,7 @@ use application::use_cases::admission::{
     check_policy, check_removed_resources, check_route, check_setup_key, groups_of_network,
     groups_of_policy, groups_of_route, peers_of_network, peers_of_route,
 };
-use application::use_cases::{enforce, policy_names};
+use application::use_cases::enforce;
 use axum::Router;
 use domain::Failure;
 use domain::allow_list::Kind;
@@ -105,6 +105,10 @@ impl Admission for WebhookState {
                 check_account_settings(&cr.spec).map_err(invalid)?;
                 self.one_per_instance(&cr).await
             }
+            "NetbirdGroup" => {
+                let cr: api::NetbirdGroup = parse(object)?;
+                self.unique_group_name(&cr).await
+            }
             "NetbirdIdentityProvider" => {
                 let cr: api::NetbirdIdentityProvider = parse(object)?;
                 check_identity_provider(&cr.spec).map_err(invalid)
@@ -130,6 +134,7 @@ impl Admission for WebhookState {
                     },
                 )
                 .await
+                .map(drop)
             }
             "NetbirdPolicy" => {
                 let cr: api::NetbirdPolicy = parse(object)?;
@@ -142,9 +147,7 @@ impl Admission for WebhookState {
                     peers: Vec::new(),
                     targets: Vec::new(),
                 };
-                let instance = self.resolve(namespace, &reviewed).await;
-                self.check(namespace, reviewed).await?;
-                match instance {
+                match self.check(namespace, reviewed).await? {
                     Some(instance) => self.unique_policy_name(namespace, &cr, &instance).await,
                     None => Ok(()),
                 }
@@ -164,6 +167,7 @@ impl Admission for WebhookState {
                     },
                 )
                 .await
+                .map(drop)
             }
             "NetbirdNameserverGroup" => {
                 let cr: api::NetbirdNameserverGroup = parse(object)?;
@@ -180,6 +184,7 @@ impl Admission for WebhookState {
                     },
                 )
                 .await
+                .map(drop)
             }
             "NetbirdNetwork" => {
                 let cr: api::NetbirdNetwork = parse(object)?;
@@ -211,33 +216,40 @@ impl Admission for WebhookState {
 }
 
 impl WebhookState {
-    async fn check(&self, namespace: &str, cr: Reviewed<'_>) -> Result<(), Denial<ReasonCode>> {
-        let instance = self.resolve(namespace, &cr).await;
-        let groups = policy_names(cr.groups.iter().copied());
+    /// The D7 and secret target checks; the instance they resolved.
+    async fn check(
+        &self,
+        namespace: &str,
+        cr: Reviewed<'_>,
+    ) -> Result<Option<BoundInstance>, Denial<ReasonCode>> {
+        let instance = self
+            .resolve(Some(namespace), cr.instance_ref, cr.status)
+            .await;
         enforce(
             self.policies.as_ref(),
+            self.cluster.as_deref(),
             instance.as_ref(),
             namespace,
             cr.kind,
-            (&groups, &cr.peers),
+            (cr.groups.iter().copied(), &cr.peers),
         )
         .await
         .map_err(denied)?;
-        match &instance {
-            Some(instance) if !cr.targets.is_empty() => {
-                self.check_targets(namespace, &cr.targets, instance).await
-            }
-            _ => Ok(()),
+        if let Some(on) = instance.as_ref().filter(|_| !cr.targets.is_empty()) {
+            self.check_targets(namespace, &cr.targets, on).await?;
         }
+        Ok(instance)
     }
 
-    async fn resolve(&self, namespace: &str, cr: &Reviewed<'_>) -> Option<BoundInstance> {
+    async fn resolve(
+        &self,
+        namespace: Option<&str>,
+        instance_ref: Option<&InstanceRef>,
+        status: Option<&Status>,
+    ) -> Option<BoundInstance> {
         let directory = self.instances.as_ref()?;
-        let recorded = cr.status.and_then(|s| s.instance.as_ref());
-        match directory
-            .resolve(Some(namespace), cr.instance_ref, recorded)
-            .await
-        {
+        let recorded = status.and_then(|s| s.instance.as_ref());
+        match directory.resolve(namespace, instance_ref, recorded).await {
             Ok(instance) => Some(instance),
             // No instance (yet): nothing to check against.
             Err(InstanceError::Resolve(
@@ -332,6 +344,41 @@ impl WebhookState {
                 ReasonCode::PolicyNameShared,
                 format!(
                     "{other} already names its NetBird policy {name:?} on this NetBird \
+                     server: pick another displayName"
+                ),
+            )),
+            None => Ok(()),
+        }
+    }
+
+    /// NetBird keeps group names unique, but two reconciles renaming two
+    /// groups to one name at once both pass the reconcile's own check:
+    /// refused here, when the other one is a `NetbirdGroup` on the same
+    /// NetBird server.
+    async fn unique_group_name(&self, cr: &api::NetbirdGroup) -> Result<(), Denial<ReasonCode>> {
+        let Some(cluster) = &self.cluster else {
+            return Ok(());
+        };
+        let Some(instance) = self
+            .resolve(None, cr.spec.instance_ref.as_ref(), cr.status.as_ref())
+            .await
+        else {
+            return Ok(());
+        };
+        let name = cr.remote_name();
+        let itself = format!("NetbirdGroup/{}", cr.name_any());
+        let named = match cluster.groups_named(&name, &instance).await {
+            Ok(named) => named,
+            Err(e) => {
+                tracing::warn!(error = %e, "listing NetbirdGroups failed");
+                return Ok(());
+            }
+        };
+        match named.into_iter().find(|other| *other != itself) {
+            Some(other) => Err(Denial::new(
+                ReasonCode::NetbirdObjectAlreadyExists,
+                format!(
+                    "{other} already names its NetBird group {name:?} on this NetBird \
                      server: pick another displayName"
                 ),
             )),

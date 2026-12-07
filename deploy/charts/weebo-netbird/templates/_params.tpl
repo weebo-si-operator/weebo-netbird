@@ -31,9 +31,10 @@ namespacedKinds:
 # Sent to `/validate`: each kind's spec rules (the reconcilers' own), the
 # NetbirdNamespacePolicy allow-list of the namespaced kinds (kinds, then
 # groups, D7), a setup key's Vault targets, one NetbirdAccountSettings per
-# instance.
+# instance, one NetbirdGroup per NetBird group name and server.
 admitted:
   - netbirdaccountsettings
+  - netbirdgroups
   - netbirdidentityproviders
   - netbirdsetupkeys
   - netbirdpolicies

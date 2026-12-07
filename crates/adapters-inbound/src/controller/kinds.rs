@@ -141,6 +141,10 @@ where
     // cache: the status patch of the previous reconcile may not have
     // reached it yet, and a stale `remoteId` would recreate the object.
     let current = api.get(&cr.name_any()).await?;
+    // Paused since the watch event (the importer's id set meanwhile).
+    if super::import_pending(&current) {
+        return Ok(Action::await_change());
+    }
     let started = Instant::now();
     // A refused resolution leaves `status.instance` as it was.
     let outcome = match resolve(&current, ctx).await {

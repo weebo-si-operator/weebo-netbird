@@ -20,7 +20,10 @@ policy's `destinations`, a route's `peerGroups` decide who reaches what on
 the VPN. Once any `NetbirdNamespacePolicy` exists, a namespaced CR is only
 accepted when a rule allows its kind in its namespace **and** every group
 it puts peers or resources into (`allowedGroups`), and the single peers it
-names (`allowedPeers`); a `Deny` rule always wins. With no policy at all,
+names (`allowedPeers`); a `Deny` rule always wins. Groups are listed by
+`NetbirdGroup` name (`{name}` references) or NetBird name (`{external}`
+ones); a `Deny` rule also catches a `NetbirdGroup` by its NetBird name, so
+`weebo_admin` stays denied however it is referenced. With no policy at all,
 everything is allowed: create one before handing namespaces to teams.
 `rbac.namespacedExample` renders a Role with exactly the namespaced kinds.
 

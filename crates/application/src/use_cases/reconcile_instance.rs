@@ -18,6 +18,9 @@ pub const TOKEN_NAME: &str = "weebo-netbird-operator";
 /// Two tokens of the service user last used within this many seconds of
 /// each other can't be told apart by `last_used`.
 const SAME_MOMENT_SECS: i64 = 60;
+/// The operator's token was stamped by this very reconcile: a latest use
+/// further than this from now (clock skew included) is someone else's.
+const JUST_USED_SECS: u64 = 600;
 
 /// What the instance reconcile works on.
 pub struct InstanceToken<'a> {
@@ -106,7 +109,7 @@ async fn rotate(
         Ok(t) => t,
         Err(e) => return Outcome::failed(e),
     };
-    let current = match current_token(&tokens, token.recorded) {
+    let current = match current_token(&tokens, token.recorded, now) {
         Ok(current) => current,
         Err(why) => {
             let why = format!("{user_name:?}: {why}; the token isn't renewed");
@@ -162,10 +165,26 @@ async fn rotate(
         Err(e) => return failed(ready, e.to_string()),
     };
     if let Err(e) = cluster.write_secret_value(token.secret, &new.plain).await {
-        // Unused: don't leave it behind. Best effort, the next renewal
-        // tries again.
-        let _ignored = gateway.delete_token(&user, &new.token.id).await;
-        return failed(ready, e.to_string());
+        // The write may have applied with its answer lost: only a Secret
+        // read back without the new token proves it unused.
+        match cluster.secret_value(token.secret).await {
+            Ok(Some(value)) if value == new.plain => {}
+            Ok(_) => {
+                // Unused: don't leave it behind. Best effort, the next
+                // renewal tries again.
+                let _ignored = gateway.delete_token(&user, &new.token.id).await;
+                return failed(ready, e.to_string());
+            }
+            Err(read) => {
+                return failed(
+                    ready,
+                    format!(
+                        "{e}; the Secret couldn't be read back ({read}): the new token {} is kept",
+                        new.token.id
+                    ),
+                );
+            }
+        }
     }
     let renewed = |ready: Outcome| {
         ready.field("token", status_of(&new.token)).event(
@@ -216,6 +235,7 @@ async fn rotate(
 fn current_token<'t>(
     tokens: &'t [Token],
     recorded: Option<&TokenStatus>,
+    now: i64,
 ) -> Result<&'t Token, String> {
     if let Some(t) = recorded.and_then(|r| tokens.iter().find(|t| t.id == r.id)) {
         return Ok(t);
@@ -227,6 +247,10 @@ fn current_token<'t>(
     used.sort_by_key(|(_, at)| std::cmp::Reverse(*at));
     match used.as_slice() {
         [] => Err("none of its tokens was ever used: the one in use isn't one of them".into()),
+        [(latest, at), ..] if now.abs_diff(*at) > JUST_USED_SECS => Err(format!(
+            "its latest used token {} wasn't used by this reconcile: the one in use isn't one of them",
+            latest.id
+        )),
         [(only, _)] => Ok(only),
         [(latest, a), (_, b), ..] if a.saturating_sub(*b) > SAME_MOMENT_SECS => Ok(latest),
         [(a, _), (b, _), ..] => Err(format!(
@@ -370,6 +394,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_write_whose_answer_was_lost_keeps_the_new_token() {
+        let gateway = FakeGateway::default();
+        gateway.seed_token("t1", NOW + 20 * DAY, Some(NOW));
+        let cluster = FakeCluster::default();
+        cluster.lose_write_answers(true);
+        let outcome = run(&gateway, &cluster, &TokenRotation::default(), None).await;
+        let new_id = outcome.status["token"]["id"].as_str().unwrap().to_string();
+        assert_eq!(
+            gateway.token_ids(),
+            std::slice::from_ref(&new_id),
+            "old one deleted"
+        );
+        assert_eq!(
+            cluster
+                .secret("vpn/netbird-operator-token/token")
+                .as_deref(),
+            Some(format!("nbp_{new_id}").as_str())
+        );
+    }
+
+    #[tokio::test]
     async fn a_failed_renewal_warns_close_to_the_expiry() {
         let gateway = FakeGateway::default();
         gateway.seed_token("t1", NOW + 10 * DAY, Some(NOW));
@@ -401,6 +446,23 @@ mod tests {
         )
         .await;
         assert_eq!(outcome.advisories[0].reason, ReasonCode::TokenExpiringSoon);
+    }
+
+    #[tokio::test]
+    async fn a_token_used_long_ago_is_never_taken_for_ours() {
+        // The PAT in the Secret belongs to another user: the service
+        // user's only token is a CI's, used days ago.
+        let gateway = FakeGateway::default();
+        gateway.seed_token("ci", NOW + 2 * DAY, Some(NOW - 3 * DAY));
+        let outcome = run(
+            &gateway,
+            &FakeCluster::default(),
+            &TokenRotation::default(),
+            None,
+        )
+        .await;
+        assert_eq!(reasons(&outcome), [ReasonCode::TokenRotationRefused]);
+        assert_eq!(gateway.token_ids(), ["ci"]);
     }
 
     #[tokio::test]

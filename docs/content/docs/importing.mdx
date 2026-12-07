@@ -59,7 +59,8 @@ For each paused CR, in dependency order (groups first, policies last), the
 importer checks:
 
 1. the object exists on the CR's instance;
-2. no other CR already holds that id (`RemoteObjectClaimed`);
+2. no other CR already holds that id (`RemoteObjectClaimed`), nor waits
+   to import it too (both are refused: keep the annotation on one);
 3. for a setup key, that every secret target already holds the key's value
    and is free or already this CR's (below);
 4. that the spec is one the operator can converge to: the CR's own

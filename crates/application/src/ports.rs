@@ -208,6 +208,8 @@ pub struct RefState {
     pub instance: Option<BoundInstance>,
     /// A `NetbirdNetwork`: its resources, by name.
     pub resources: BTreeMap<String, ResourceRef>,
+    /// A `NetbirdGroup`: its NetBird name (`displayName`, else its own).
+    pub remote_name: Option<String>,
 }
 
 /// What the webhook and the reconcilers read of an instance.
@@ -289,6 +291,15 @@ pub trait ClusterReader: Send + Sync {
     /// `NetbirdPolicy/<namespace>/<name>` (NetBird doesn't keep policy
     /// names unique). A CR whose instance can't be resolved isn't counted.
     async fn policies_named(
+        &self,
+        name: &str,
+        instance: &BoundInstance,
+    ) -> Result<Vec<String>, ClusterError>;
+    /// The `NetbirdGroup`s whose NetBird name is `name`, bound to `instance`
+    /// or to another instance on the same NetBird server, as
+    /// `NetbirdGroup/<name>`. A CR whose instance can't be resolved isn't
+    /// counted.
+    async fn groups_named(
         &self,
         name: &str,
         instance: &BoundInstance,

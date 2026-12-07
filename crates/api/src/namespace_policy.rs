@@ -46,7 +46,8 @@ pub struct NamespaceRule {
     /// `bidirectional`).
     /// Names of `NetbirdGroup`s for `{name}` references, NetBird names for
     /// `{external}` ones; exact, `*`, or a prefix glob like `exit-node-*`.
-    /// Unset: any. On a `Deny` rule: deny requests entering one of these.
+    /// Unset: any. On a `Deny` rule: deny requests entering one of these,
+    /// a `NetbirdGroup` matching by its name or its NetBird name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allowed_groups: Option<Vec<String>>,
     /// The single peers a route's `peer` or a network router's `peer` may

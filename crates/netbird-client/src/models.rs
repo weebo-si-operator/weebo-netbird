@@ -41,12 +41,6 @@ impl<'de> Deserialize<'de> for Ids {
     }
 }
 
-impl From<Vec<String>> for Ids {
-    fn from(ids: Vec<String>) -> Self {
-        Ids(ids)
-    }
-}
-
 /// `null` read as the empty list.
 fn null_as_empty<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
 where

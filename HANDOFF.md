@@ -9,8 +9,10 @@ production-readiness review: setup keys, token rotation, metered gateway,
 canonical values, pinned peers, one server per URL, guides, e2e on kind,
 perf harness. Not deployed anywhere yet (target: weebo5's `vpn`
 namespace, RFC phase 1).
-On weebo-operator-kit **v0.36.0** (`SecretStore::read`, Vault targets
-merged into the path with `owner-keys`).
+On weebo-operator-kit **v0.38.0** (`SecretStore::read`, Vault targets
+merged into the path with `owner-keys`; since v0.38.0 an unclaimed Vault
+path keeps its keys and custom metadata, and the importer's adoption
+leaves a paused CR's spec alone).
 Design: weebo-operator-kit `docs/rfc-0010-netbird.md`. Spike findings:
 `docs/spike.md`.
 
@@ -25,7 +27,7 @@ generic `NetbirdObject` replaced by the v0.1 kinds.
 | `NetbirdInstance` | cluster | external server: `url`, `tokenSecretRef`, `tls`, `secretStore`, `tokenRotation` (D11: `serviceUser`, `renewBefore`, `enabled`); status `version`, `token` |
 | `NetbirdLocalInstance` | namespaced | same, Kubernetes Secrets only, token Secret needs the consent label |
 | `NetbirdNamespacePolicy` | cluster | namespaces × kinds × groups × peers, `effect` (D7) |
-| `NetbirdGroup` | cluster | name, drift, rename guard (D3/D4) |
+| `NetbirdGroup` | cluster | name, drift, rename guard (D3/D4); a NetBird name another `NetbirdGroup` gives on the same server refused by the webhook |
 | `NetbirdAccountSettings` | cluster | one per instance, oldest wins (`AccountSettingsConflict`); DNS disabled-management groups; no delete |
 | `NetbirdIdentityProvider` | cluster | OIDC IdP; secret from a Secret, tracked by SHA-256 (`clientSecretHash`) |
 | `NetbirdSetupKey` | namespaced | `secretTargets` (Kubernetes/Vault, per-target `key`, default `NB_SETUP_KEY`), rotation by nonce, D26 re-issue on lost target, D27 prefix check |
@@ -142,6 +144,9 @@ D27 masked prefix, rate-limit answer, each kind's CRUD.
   enters (traffic flows to them too). A route's or a network router's
   single `peer` is a second dimension, `allowedPeers`: an `Allow` rule
   that sets `allowedGroups` allows no named peer but those it lists.
+  A `Deny` rule also matches a `{name}` group reference by the group's
+  NetBird name (`displayName`): `weebo_admin` stays denied however it is
+  referenced; `Allow` rules match the names they list only.
 - **D10 (rotation)**: a new key is recorded (`remoteId`,
   `status.retiredKeyIds`) through `env.status` right after its creation.
   A rotation cut short once some targets hold the new key (a later target

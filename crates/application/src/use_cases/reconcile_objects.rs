@@ -23,7 +23,7 @@ use crate::ports::Named;
 
 use super::{
     Env, Groups, Outcome, Peers, Reconcile, cleanup_one, cluster_failure, enforce, instance_ready,
-    invalid, namespace_of, outcome_of, policy_names, recorded_id, sync_own,
+    invalid, namespace_of, outcome_of, recorded_id, sync_own,
 };
 
 async fn resource(
@@ -152,13 +152,13 @@ impl Reconcile for NetbirdPolicy {
         let result = async {
             check_policy(&self.spec).map_err(invalid)?;
             instance_ready(env).await?;
-            let groups = policy_names(groups_of_policy(&self.spec));
             enforce(
                 env.policies,
+                Some(env.cluster),
                 Some(env.instance),
                 namespace,
                 allow_list::Kind::Policy,
-                (&groups, &[]),
+                (groups_of_policy(&self.spec), &[]),
             )
             .await?;
             let desired = desired_policy(self, env, namespace).await?;
@@ -221,13 +221,13 @@ impl Reconcile for NetbirdRoute {
         let result = async {
             check_route(&self.spec, &network_id).map_err(invalid)?;
             instance_ready(env).await?;
-            let groups = policy_names(groups_of_route(&self.spec));
             enforce(
                 env.policies,
+                Some(env.cluster),
                 Some(env.instance),
                 namespace,
                 allow_list::Kind::Route,
-                (&groups, &peers_of_route(&self.spec)),
+                (groups_of_route(&self.spec), &peers_of_route(&self.spec)),
             )
             .await?;
             let s = &self.spec;
@@ -296,13 +296,13 @@ impl Reconcile for NetbirdNameserverGroup {
             check_nameserver_group(&self.spec).map_err(invalid)?;
             instance_ready(env).await?;
             let s = &self.spec;
-            let groups = policy_names(&s.groups);
             enforce(
                 env.policies,
+                Some(env.cluster),
                 Some(env.instance),
                 namespace,
                 allow_list::Kind::NameserverGroup,
-                (&groups, &[]),
+                (&s.groups, &[]),
             )
             .await?;
             let desired = NameserverGroup {

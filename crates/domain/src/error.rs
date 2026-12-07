@@ -52,6 +52,8 @@ weebo_kit_domain::reason_codes! {
         RemoteError,
         /// NetBird already holds an object of that name where names are
         /// unique (a group, a nameserver group): never adopted by name.
+        /// Refused at admission when another `NetbirdGroup` on the same
+        /// NetBird server gives that name.
         NetbirdObjectAlreadyExists,
         /// The importer was asked to bind this CR to a remote object (or a
         /// Vault path) another CR already owns.

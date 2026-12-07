@@ -19,7 +19,7 @@ use weebo_kit_application::emit;
 use super::admission::check_setup_key;
 use super::{
     Env, Groups, Outcome, Reconcile, cluster_failure, delete, enforce, instance_ready, invalid,
-    name_of, namespace_of, policy_names, recorded_id,
+    name_of, namespace_of, recorded_id,
 };
 use crate::ports::{SecretOwner, SecretStore};
 
@@ -334,13 +334,13 @@ impl Reconcile for NetbirdSetupKey {
             check_setup_key(&self.spec).map_err(invalid)?;
             instance_ready(env).await?;
             let namespace = namespace_of(&self.metadata);
-            let groups = policy_names(&self.spec.auto_groups);
             enforce(
                 env.policies,
+                Some(env.cluster),
                 Some(env.instance),
                 namespace,
                 allow_list::Kind::SetupKey,
-                (&groups, &[]),
+                (&self.spec.auto_groups, &[]),
             )
             .await?;
             let auto_groups = Groups::new(env).ids(&self.spec.auto_groups).await?;
@@ -474,6 +474,11 @@ impl Reconcile for NetbirdSetupKey {
     }
 
     async fn cleanup(&self, env: &Env<'_>) -> Result<Option<String>, Failure> {
+        // Retired keys go even when orphaned: a rotation cut short left them
+        // live, and nothing would record them once the CR is gone.
+        for old in retired(self) {
+            delete(env.gateway, &KIND, &old).await?;
+        }
         if self.spec.deletion_policy == api::common::DeletionPolicy::Orphan {
             return Ok(None);
         }
@@ -494,9 +499,6 @@ impl Reconcile for NetbirdSetupKey {
         emit::delete_all(&targets, &owner(self), store.as_ref())
             .await
             .map_err(target_failed)?;
-        for old in retired(self) {
-            delete(env.gateway, &KIND, &old).await?;
-        }
         let Some(id) = recorded_id(self.status.as_ref()) else {
             return Ok(None);
         };
@@ -668,6 +670,58 @@ mod tests {
         assert_eq!(key_ids(&world).await, std::slice::from_ref(&new));
         let value = world.gateway.key_value(&new).unwrap();
         assert_eq!(world.store.get("vpn/b").unwrap()[DEFAULT_KEY], value);
+    }
+
+    #[tokio::test]
+    async fn a_deny_on_a_netbird_name_holds_for_the_group_cr() {
+        use api::namespace_policy::{Effect, NamespaceRule, NamespacedKind};
+        let world = World::default();
+        world
+            .cluster
+            .add_named_group("admins", "weebo_admin", "g-admin");
+        world.cluster.add_group("devs", "g-devs");
+        let rule = |groups: Option<&str>, effect| NamespaceRule {
+            namespaces: vec!["*".into()],
+            allowed_kinds: vec![NamespacedKind::NetbirdSetupKey],
+            allowed_groups: groups.map(|g| vec![g.to_string()]),
+            allowed_peers: None,
+            effect,
+        };
+        world.cluster.set_policies(vec![vec![
+            rule(None, Effect::Allow),
+            rule(Some("weebo_admin"), Effect::Deny),
+        ]]);
+        let admins = setup_key(
+            "ci",
+            serde_json::json!({"autoGroups": [{"name": "admins"}]}),
+        );
+        let outcome = admins.reconcile(&world.env()).await;
+        assert_eq!(outcome.reason(), ReasonCode::GroupNotAllowed);
+        assert!(key_ids(&world).await.is_empty(), "no key issued");
+        // Another group still passes.
+        let devs = setup_key("ci", serde_json::json!({"autoGroups": [{"name": "devs"}]}));
+        let outcome = devs.reconcile(&world.env()).await;
+        assert_eq!(
+            outcome.reason(),
+            ReasonCode::Reconciled,
+            "{:?}",
+            outcome.ready
+        );
+    }
+
+    #[tokio::test]
+    async fn an_orphaned_key_still_deletes_its_retired_keys() {
+        let world = World::default();
+        let mut cr = setup_key("ci", two_targets());
+        let old = settle(&world, &mut cr).await.remote_id.unwrap();
+        let other = BTreeMap::from([(DEFAULT_KEY.to_string(), "x".to_string())]);
+        world.store.insert_foreign("vpn/b", "Other/vpn/b", other);
+        rotate(&mut cr, "1");
+        let new = settle(&world, &mut cr).await.remote_id.unwrap();
+        cr.spec.deletion_policy = api::common::DeletionPolicy::Orphan;
+        cr.cleanup(&world.env()).await.unwrap();
+        assert!(world.gateway.object(&old).is_none(), "retired key deleted");
+        assert!(world.gateway.object(&new).is_some(), "current key orphaned");
     }
 
     #[tokio::test]

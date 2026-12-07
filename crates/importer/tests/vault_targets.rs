@@ -7,7 +7,7 @@
 
 use api::common::{SecretStoreBackend, SecretTarget};
 use application::ports::SecretOwner;
-use application::use_cases::import::Held;
+use application::use_cases::import::{Held, Look};
 use importer::targets::Targets;
 use serde_json::json;
 use weebo_kit_adapters::{VaultConfig, VaultSecretStore};
@@ -108,7 +108,7 @@ async fn a_free_path_is_read_then_claimed_for_the_adopted_key_only() {
     Mock::given(method("GET"))
         .and(path(format!("/v1/mv/metadata/{PATH}")))
         .respond_with(metadata(None))
-        .up_to_n_times(1)
+        .up_to_n_times(2)
         .mount(&server)
         .await;
     let client = kube::Client::try_from(kube::Config::new(server.uri().parse().unwrap())).unwrap();
@@ -121,6 +121,7 @@ async fn a_free_path_is_read_then_claimed_for_the_adopted_key_only() {
         .await
         .unwrap();
     assert_eq!(held, Held::Free(Some("ABCDE-key".into())));
+    // The look and the claim's own check before it writes.
 
     Mock::given(method("POST"))
         .and(path(format!("/v1/mv/metadata/{PATH}")))
@@ -144,7 +145,14 @@ async fn a_free_path_is_read_then_claimed_for_the_adopted_key_only() {
         .mount(&server)
         .await;
     targets
-        .claim(&target(), "NB_SETUP_KEY", &OWNER)
+        .claim(
+            &Look {
+                target: target(),
+                key: "NB_SETUP_KEY".into(),
+                held: Held::Free(Some("ABCDE-key".into())),
+            },
+            &OWNER,
+        )
         .await
         .unwrap();
     // Claimed: a second look finds it this CR's.
@@ -187,4 +195,37 @@ async fn a_path_owned_by_another_cr_is_foreign_and_one_out_of_bounds_refused() {
         .await
         .unwrap_err();
     assert!(err.contains("risym/other"), "{err}");
+}
+
+#[tokio::test]
+async fn a_path_taken_since_the_look_is_not_claimed() {
+    let server = MockServer::start().await;
+    let vault = vault(&server).await;
+    terraform_data(&server).await;
+    Mock::given(method("GET"))
+        .and(path(format!("/v1/mv/metadata/{PATH}")))
+        .respond_with(metadata(Some(
+            json!({"owner": "NetbirdSetupKey/vpn/other"}),
+        )))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(format!("/v1/mv/metadata/{PATH}")))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(0)
+        .mount(&server)
+        .await;
+    let client = kube::Client::try_from(kube::Config::new(server.uri().parse().unwrap())).unwrap();
+    let targets = Targets {
+        client: &client,
+        vault: Some(&vault),
+    };
+    let looked = Look {
+        target: target(),
+        key: "NB_SETUP_KEY".into(),
+        held: Held::Free(Some("ABCDE-key".into())),
+    };
+    let refused = targets.claim(&looked, &OWNER).await.unwrap_err();
+    assert!(refused.contains("changed since the plan"), "{refused}");
+    assert!(!refused.contains("ABCDE"), "never the value: {refused}");
 }
