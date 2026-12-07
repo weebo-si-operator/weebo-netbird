@@ -295,6 +295,15 @@ pub trait ClusterReader: Send + Sync {
         name: &str,
         instance: &BoundInstance,
     ) -> Result<Vec<String>, ClusterError>;
+    /// The `NetbirdGroup`s whose NetBird name is `name`, bound to `instance`
+    /// or to another instance on the same NetBird server, as
+    /// `NetbirdGroup/<name>`. A CR whose instance can't be resolved isn't
+    /// counted.
+    async fn groups_named(
+        &self,
+        name: &str,
+        instance: &BoundInstance,
+    ) -> Result<Vec<String>, ClusterError>;
     /// The value under `key` of a `Secret`, `None` when missing.
     async fn secret_value(&self, secret: &SecretKeyRef) -> Result<Option<String>, ClusterError>;
     /// What else manages a `Secret`, `None` when nothing does: an owner

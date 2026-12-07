@@ -692,6 +692,22 @@ impl ClusterReader for FakeCluster {
             .unwrap_or_default())
     }
 
+    /// From the groups added (`add_named_group`).
+    async fn groups_named(
+        &self,
+        name: &str,
+        _instance: &BoundInstance,
+    ) -> Result<Vec<String>, ClusterError> {
+        Ok(self
+            .groups
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, g)| g.remote_name.as_deref() == Some(name))
+            .map(|(cr, _)| format!("NetbirdGroup/{cr}"))
+            .collect())
+    }
+
     async fn policies_named(
         &self,
         name: &str,

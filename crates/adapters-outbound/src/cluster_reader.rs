@@ -69,6 +69,38 @@ impl KubeClusterReader {
         endpoint(&resolved).ok().map(|e| server_key(&e.url))
     }
 
+    /// The ids of `crs` (id, namespace, `instanceRef`, status) bound to
+    /// `instance`'s NetBird server; one whose instance can't be resolved
+    /// isn't counted.
+    async fn on_server<'c>(
+        &self,
+        crs: impl Iterator<
+            Item = (
+                String,
+                Option<String>,
+                Option<&'c api::common::InstanceRef>,
+                Option<&'c Status>,
+            ),
+        >,
+        instance: &BoundInstance,
+    ) -> Result<Vec<String>, ClusterError> {
+        let server = self.server_of(instance).await;
+        let mut named = Vec::new();
+        for (id, namespace, instance_ref, status) in crs {
+            let recorded = status.and_then(|s| s.instance.as_ref());
+            let Ok(on) = (self.instances)
+                .resolve(namespace.as_deref(), instance_ref, recorded)
+                .await
+            else {
+                continue;
+            };
+            if self.same_server(instance, server.as_deref(), &on).await {
+                named.push(id);
+            }
+        }
+        Ok(named)
+    }
+
     /// Whether `other` manages the same NetBird objects as `instance`
     /// (reaching `server`): the same instance, or another one on the same
     /// server — one account per self-hosted server, so its objects too.
@@ -198,38 +230,43 @@ impl ClusterReader for KubeClusterReader {
         instance: &BoundInstance,
     ) -> Result<Vec<String>, ClusterError> {
         let api: Api<NetbirdPolicy> = self.scoped();
-        let server = self.server_of(instance).await;
-        let mut named = Vec::new();
-        for p in api
-            .list(&ListParams::default())
-            .await
-            .map_err(kube_error)?
+        let policies = api.list(&ListParams::default()).await.map_err(kube_error)?;
+        let named = policies
             .items
-        {
-            if p.remote_name() != name {
-                continue;
-            }
-            let recorded = p.status.as_ref().and_then(|s| s.instance.as_ref());
-            let Ok(on) = self
-                .instances
-                .resolve(
-                    p.namespace().as_deref(),
-                    p.spec.instance_ref.as_ref(),
-                    recorded,
-                )
-                .await
-            else {
-                continue;
-            };
-            if self.same_server(instance, server.as_deref(), &on).await {
-                named.push(format!(
+            .iter()
+            .filter(|p| p.remote_name() == name)
+            .map(|p| {
+                let id = format!(
                     "NetbirdPolicy/{}/{}",
                     p.namespace().unwrap_or_default(),
                     p.name_any()
-                ));
-            }
-        }
-        Ok(named)
+                );
+                (
+                    id,
+                    p.namespace(),
+                    p.spec.instance_ref.as_ref(),
+                    p.status.as_ref(),
+                )
+            });
+        self.on_server(named, instance).await
+    }
+
+    async fn groups_named(
+        &self,
+        name: &str,
+        instance: &BoundInstance,
+    ) -> Result<Vec<String>, ClusterError> {
+        let api: Api<NetbirdGroup> = Api::all(self.client.clone());
+        let groups = api.list(&ListParams::default()).await.map_err(kube_error)?;
+        let named = groups
+            .items
+            .iter()
+            .filter(|g| g.remote_name() == name)
+            .map(|g| {
+                let id = format!("NetbirdGroup/{}", g.name_any());
+                (id, None, g.spec.instance_ref.as_ref(), g.status.as_ref())
+            });
+        self.on_server(named, instance).await
     }
 
     async fn group(&self, name: &str) -> Result<Option<RefState>, ClusterError> {

@@ -225,6 +225,33 @@ async fn the_webhook_reads_the_cluster() {
     assert!(admit(&state, policy("first", "plain")).await.allowed);
     assert!(admit(&state, policy("second", "elsewhere")).await.allowed);
 
+    // One NetbirdGroup per NetBird group name and server, the same way.
+    let group_spec =
+        |instance: &str| json!({"instanceRef": {"name": instance}, "displayName": "ops"});
+    let groups: Api<api::NetbirdGroup> = Api::all(client.clone());
+    groups
+        .create(
+            &PostParams::default(),
+            &serde_json::from_value(json!({
+                "apiVersion": "netbird.weebo.io/v1alpha1", "kind": "NetbirdGroup",
+                "metadata": {"name": "ops"}, "spec": group_spec("plain"),
+            }))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let group =
+        |name: &str, instance: &str| review("NetbirdGroup", None, name, group_spec(instance));
+    let response = admit(&state, group("ops-2", "vault")).await;
+    assert_eq!(denied(&response), "NetbirdObjectAlreadyExists");
+    assert!(
+        response.result.message.contains("NetbirdGroup/ops"),
+        "{}",
+        response.result.message
+    );
+    assert!(admit(&state, group("ops", "plain")).await.allowed);
+    assert!(admit(&state, group("ops-2", "elsewhere")).await.allowed);
+
     // A kind the webhook doesn't know fails closed.
     let unknown = review("NetbirdUser", Some("vpn"), "u", json!({}));
     assert_eq!(denied(&admit(&state, unknown).await), "NamespaceNotAllowed");

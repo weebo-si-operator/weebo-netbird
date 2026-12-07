@@ -27,7 +27,7 @@ generic `NetbirdObject` replaced by the v0.1 kinds.
 | `NetbirdInstance` | cluster | external server: `url`, `tokenSecretRef`, `tls`, `secretStore`, `tokenRotation` (D11: `serviceUser`, `renewBefore`, `enabled`); status `version`, `token` |
 | `NetbirdLocalInstance` | namespaced | same, Kubernetes Secrets only, token Secret needs the consent label |
 | `NetbirdNamespacePolicy` | cluster | namespaces × kinds × groups × peers, `effect` (D7) |
-| `NetbirdGroup` | cluster | name, drift, rename guard (D3/D4) |
+| `NetbirdGroup` | cluster | name, drift, rename guard (D3/D4); a NetBird name another `NetbirdGroup` gives on the same server refused by the webhook |
 | `NetbirdAccountSettings` | cluster | one per instance, oldest wins (`AccountSettingsConflict`); DNS disabled-management groups; no delete |
 | `NetbirdIdentityProvider` | cluster | OIDC IdP; secret from a Secret, tracked by SHA-256 (`clientSecretHash`) |
 | `NetbirdSetupKey` | namespaced | `secretTargets` (Kubernetes/Vault, per-target `key`, default `NB_SETUP_KEY`), rotation by nonce, D26 re-issue on lost target, D27 prefix check |

@@ -694,6 +694,13 @@ impl ClusterReader for Importing<'_> {
     ) -> Result<Vec<String>, ClusterError> {
         self.inner.policies_named(name, instance).await
     }
+    async fn groups_named(
+        &self,
+        name: &str,
+        instance: &BoundInstance,
+    ) -> Result<Vec<String>, ClusterError> {
+        self.inner.groups_named(name, instance).await
+    }
     async fn secret_value(
         &self,
         secret: &api::common::SecretKeyRef,
