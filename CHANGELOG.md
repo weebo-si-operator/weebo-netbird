@@ -2,6 +2,12 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.3.0](https://github.com/weebo-si-operator/weebo-netbird/compare/adf530091a92c5fd527ce0759216135d42006da3..v0.3.0) - 2026-12-14
+#### Features
+- (**version**) support NetBird 0.85 - ([adf5300](https://github.com/weebo-si-operator/weebo-netbird/commit/adf530091a92c5fd527ce0759216135d42006da3)) - Max Batleforc, Claude Opus 5.5
+
+- - -
+
 ## [v0.2.0](https://github.com/weebo-si-operator/weebo-netbird/compare/b19d9d454f27887b264b16e24c33310b6e0cfa08..v0.2.0) - 2026-12-07
 #### Features
 - ![BREAKING](https://img.shields.io/badge/BREAKING-red) (**policy**) a Deny rule matches a NetbirdGroup by its NetBird name too - ([b19d9d4](https://github.com/weebo-si-operator/weebo-netbird/commit/b19d9d454f27887b264b16e24c33310b6e0cfa08)) - Max Batleforc, Claude Opus 5.5
