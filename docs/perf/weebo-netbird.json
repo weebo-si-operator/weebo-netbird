@@ -1,29 +1,29 @@
 {
   "label": "weebo-netbird",
-  "startup_secs": 0.20397994,
-  "shutdown_secs": 0.008805364,
+  "startup_secs": 0.10063932,
+  "shutdown_secs": 0.010596119,
   "background_api_requests_per_min": 20.0,
   "phases": [
     {
       "name": "startup",
       "kind": "idle",
-      "wall_secs": 30.03530124,
+      "wall_secs": 30.045677273,
       "usage": {
         "samples": 121,
-        "rss_peak_mib": 23.63671875,
-        "rss_median_mib": 23.6171875,
+        "rss_peak_mib": 23.7734375,
+        "rss_median_mib": 23.7734375,
         "cpu_seconds": 0.0,
         "cpu_mean_millicores": 0.0,
         "cpu_peak_millicores": 0.0,
-        "rss_slope_mib_per_min": 0.0924037177136977,
-        "fds_max": 24,
+        "rss_slope_mib_per_min": 0.1152528397299668,
+        "fds_max": 25,
         "threads_max": 5
       },
       "reconciles": 0.0,
       "reconcile_errors": 0.0,
       "reconcile_p95_secs": null,
-      "api_requests": 15.988232920000002,
-      "api_requests_per_min": 31.93888310074429,
+      "api_requests": 17.984774242333334,
+      "api_requests_per_min": 35.914865380974504,
       "api_top": [
         [
           "PUT leases",
@@ -43,6 +43,14 @@
         ],
         [
           "GET endpointslices",
+          1.0
+        ],
+        [
+          "PATCH netbirdnamespacepolicies",
+          1.0
+        ],
+        [
+          "POST events",
           1.0
         ]
       ],
@@ -52,23 +60,23 @@
     {
       "name": "warm-up burst",
       "kind": "load",
-      "wall_secs": 2.748614448,
+      "wall_secs": 3.802226935,
       "usage": {
-        "samples": 11,
-        "rss_peak_mib": 30.3046875,
-        "rss_median_mib": 29.08203125,
-        "cpu_seconds": 0.32,
-        "cpu_mean_millicores": 127.99576707758614,
-        "cpu_peak_millicores": 239.76131185977212,
-        "rss_slope_mib_per_min": 63.15072532942046,
-        "fds_max": 40,
+        "samples": 15,
+        "rss_peak_mib": 31.19140625,
+        "rss_median_mib": 29.69140625,
+        "cpu_seconds": 0.45,
+        "cpu_mean_millicores": 128.56851238043078,
+        "cpu_peak_millicores": 199.9220951576473,
+        "rss_slope_mib_per_min": 92.45755215338265,
+        "fds_max": 41,
         "threads_max": 5
       },
       "reconciles": 300.0,
       "reconcile_errors": 0.0,
-      "reconcile_p95_secs": 0.1,
-      "api_requests": 2602.083795184,
-      "api_requests_per_min": 56801.355979425454,
+      "reconcile_p95_secs": 0.20408163265306123,
+      "api_requests": 2601.732591021667,
+      "api_requests_per_min": 41055.92804688813,
       "api_top": [
         [
           "POST events",
@@ -104,28 +112,28 @@
         ]
       ],
       "objects": 300,
-      "convergence_secs": 2.720569385
+      "convergence_secs": 3.7582425170000002
     },
     {
       "name": "warm-up churn",
       "kind": "load",
-      "wall_secs": 2.776942861,
+      "wall_secs": 3.172699216,
       "usage": {
-        "samples": 11,
-        "rss_peak_mib": 31.1484375,
-        "rss_median_mib": 31.08203125,
-        "cpu_seconds": 0.20999999999999996,
-        "cpu_mean_millicores": 84.0029038459813,
-        "cpu_peak_millicores": 200.44342334644782,
-        "rss_slope_mib_per_min": 7.269923745127339,
-        "fds_max": 42,
+        "samples": 13,
+        "rss_peak_mib": 32.54296875,
+        "rss_median_mib": 32.44140625,
+        "cpu_seconds": 0.31999999999999995,
+        "cpu_mean_millicores": 106.99788568366088,
+        "cpu_peak_millicores": 200.70753258821946,
+        "rss_slope_mib_per_min": 22.0080539590352,
+        "fds_max": 43,
         "threads_max": 5
       },
       "reconciles": 300.0,
       "reconcile_errors": 0.0,
-      "reconcile_p95_secs": 0.09893048128342247,
-      "api_requests": 1200.0743523796666,
-      "api_requests_per_min": 25929.399612079378,
+      "reconcile_p95_secs": 0.1,
+      "api_requests": 1200.9424335946667,
+      "api_requests_per_min": 22711.433107902907,
       "api_top": [
         [
           "GET secrets",
@@ -161,28 +169,28 @@
         ]
       ],
       "objects": 300,
-      "convergence_secs": 2.746462171
+      "convergence_secs": 3.124198299
     },
     {
       "name": "warm-up delete",
       "kind": "load",
-      "wall_secs": 0.76951984,
+      "wall_secs": 2.180794381,
       "usage": {
-        "samples": 3,
-        "rss_peak_mib": 32.49609375,
-        "rss_median_mib": 32.49609375,
-        "cpu_seconds": 0.24,
-        "cpu_mean_millicores": 480.14556669174505,
-        "cpu_peak_millicores": 963.1245184803789,
-        "rss_slope_mib_per_min": 153.64536713244405,
-        "fds_max": 42,
+        "samples": 9,
+        "rss_peak_mib": 33.91015625,
+        "rss_median_mib": 33.6875,
+        "cpu_seconds": 0.29000000000000015,
+        "cpu_mean_millicores": 145.02753964207156,
+        "cpu_peak_millicores": 200.1168850706998,
+        "rss_slope_mib_per_min": 49.76763236507431,
+        "fds_max": 43,
         "threads_max": 5
       },
       "reconciles": 0.0,
       "reconcile_errors": 0.0,
       "reconcile_p95_secs": null,
-      "api_requests": 1699.7434933866666,
-      "api_requests_per_min": 132530.18869948824,
+      "api_requests": 1698.2730685396666,
+      "api_requests_per_min": 46724.43445385968,
       "api_top": [
         [
           "POST events",
@@ -218,32 +226,32 @@
         ]
       ],
       "objects": 300,
-      "convergence_secs": 0.73765161
+      "convergence_secs": 2.131626969
     },
     {
       "name": "baseline",
       "kind": "idle",
-      "wall_secs": 30.084165569,
+      "wall_secs": 30.09918671,
       "usage": {
         "samples": 121,
-        "rss_peak_mib": 32.5078125,
-        "rss_median_mib": 32.5078125,
+        "rss_peak_mib": 33.76953125,
+        "rss_median_mib": 33.76953125,
         "cpu_seconds": 0.0,
         "cpu_mean_millicores": 0.0,
         "cpu_peak_millicores": 0.0,
         "rss_slope_mib_per_min": 0.0,
-        "fds_max": 22,
+        "fds_max": 24,
         "threads_max": 5
       },
       "reconciles": 0.0,
       "reconcile_errors": 0.0,
       "reconcile_p95_secs": null,
-      "api_requests": 16.971944810333333,
-      "api_requests_per_min": 33.84892581728498,
+      "api_requests": 18.966937763333334,
+      "api_requests_per_min": 37.80887094274581,
       "api_top": [
         [
           "PUT leases",
-          7.0
+          6.0
         ],
         [
           "GET leases",
@@ -262,7 +270,15 @@
           1.0
         ],
         [
-          "WATCH roles",
+          "WATCH apiservices",
+          1.0
+        ],
+        [
+          "WATCH limitranges",
+          1.0
+        ],
+        [
+          "WATCH servicecidrs",
           1.0
         ]
       ],
@@ -272,23 +288,23 @@
     {
       "name": "cycle burst",
       "kind": "load",
-      "wall_secs": 2.766502441,
+      "wall_secs": 3.8944547739999997,
       "usage": {
-        "samples": 11,
-        "rss_peak_mib": 32.9140625,
-        "rss_median_mib": 32.76953125,
-        "cpu_seconds": 0.3899999999999999,
-        "cpu_mean_millicores": 155.96850908459214,
-        "cpu_peak_millicores": 559.8133850884536,
-        "rss_slope_mib_per_min": 6.663901467656253,
-        "fds_max": 39,
+        "samples": 15,
+        "rss_peak_mib": 34.40234375,
+        "rss_median_mib": 34.0234375,
+        "cpu_seconds": 0.45999999999999996,
+        "cpu_mean_millicores": 131.45574133969083,
+        "cpu_peak_millicores": 200.1299892311255,
+        "rss_slope_mib_per_min": 10.266824215489969,
+        "fds_max": 42,
         "threads_max": 5
       },
       "reconciles": 300.0,
       "reconcile_errors": 0.0,
-      "reconcile_p95_secs": 0.096875,
-      "api_requests": 2599.0778325196666,
-      "api_requests_per_min": 56368.88933841356,
+      "reconcile_p95_secs": 0.19767441860465118,
+      "api_requests": 2603.7018484086666,
+      "api_requests_per_min": 40113.98770053351,
       "api_top": [
         [
           "POST events",
@@ -324,28 +340,28 @@
         ]
       ],
       "objects": 300,
-      "convergence_secs": 2.729849775
+      "convergence_secs": 3.8353094629999998
     },
     {
       "name": "cycle loaded",
       "kind": "idle",
-      "wall_secs": 30.04002012,
+      "wall_secs": 30.062454552,
       "usage": {
         "samples": 120,
-        "rss_peak_mib": 32.9140625,
-        "rss_median_mib": 32.9140625,
+        "rss_peak_mib": 34.40234375,
+        "rss_median_mib": 34.40234375,
         "cpu_seconds": 0.0,
         "cpu_mean_millicores": 0.0,
         "cpu_peak_millicores": 0.0,
         "rss_slope_mib_per_min": 0.0,
-        "fds_max": 39,
+        "fds_max": 42,
         "threads_max": 5
       },
       "reconciles": 0.0,
       "reconcile_errors": 0.0,
       "reconcile_p95_secs": null,
-      "api_requests": 19.98665996,
-      "api_requests_per_min": 39.92006639175314,
+      "api_requests": 17.979181816,
+      "api_requests_per_min": 35.88366036758741,
       "api_top": [
         [
           "PUT leases",
@@ -368,15 +384,11 @@
           1.0
         ],
         [
-          "WATCH clusterrolebindings",
+          "WATCH configmaps",
           1.0
         ],
         [
-          "WATCH ingressclasses",
-          1.0
-        ],
-        [
-          "WATCH ipaddresses",
+          "WATCH endpointslices",
           1.0
         ]
       ],
@@ -386,23 +398,23 @@
     {
       "name": "cycle churn",
       "kind": "load",
-      "wall_secs": 2.776170438,
+      "wall_secs": 2.761895357,
       "usage": {
         "samples": 11,
-        "rss_peak_mib": 33.2109375,
-        "rss_median_mib": 33.203125,
-        "cpu_seconds": 0.16999999999999993,
-        "cpu_mean_millicores": 67.9850829306556,
-        "cpu_peak_millicores": 119.9684559740601,
-        "rss_slope_mib_per_min": 1.3125005746179466,
-        "fds_max": 43,
+        "rss_peak_mib": 34.86328125,
+        "rss_median_mib": 34.828125,
+        "cpu_seconds": 0.31000000000000005,
+        "cpu_mean_millicores": 124.43736108806502,
+        "cpu_peak_millicores": 207.6848935013675,
+        "rss_slope_mib_per_min": 11.26736606393519,
+        "fds_max": 45,
         "threads_max": 5
       },
       "reconciles": 300.0,
       "reconcile_errors": 0.0,
-      "reconcile_p95_secs": 0.09663212435233161,
-      "api_requests": 1202.074609854,
-      "api_requests_per_min": 25979.844610405005,
+      "reconcile_p95_secs": 0.09887640449438202,
+      "api_requests": 1202.0793682143333,
+      "api_requests_per_min": 26114.226923934828,
       "api_top": [
         [
           "GET secrets",
@@ -438,28 +450,28 @@
         ]
       ],
       "objects": 300,
-      "convergence_secs": 2.732753014
+      "convergence_secs": 2.700595088
     },
     {
       "name": "cycle delete",
       "kind": "load",
-      "wall_secs": 0.774431915,
+      "wall_secs": 2.266338603,
       "usage": {
-        "samples": 3,
-        "rss_peak_mib": 33.3203125,
-        "rss_median_mib": 33.3203125,
-        "cpu_seconds": 0.1599999999999997,
-        "cpu_mean_millicores": 319.66470752425374,
-        "cpu_peak_millicores": 640.2323787441878,
-        "rss_slope_mib_per_min": 4.680383993761869,
-        "fds_max": 43,
+        "samples": 9,
+        "rss_peak_mib": 34.93359375,
+        "rss_median_mib": 34.91015625,
+        "cpu_seconds": 0.27,
+        "cpu_mean_millicores": 135.03414865081817,
+        "cpu_peak_millicores": 200.80280237499363,
+        "rss_slope_mib_per_min": 1.7969237319304845,
+        "fds_max": 45,
         "threads_max": 5
       },
       "reconciles": 0.0,
       "reconcile_errors": 0.0,
       "reconcile_p95_secs": null,
-      "api_requests": 1700.7418560283334,
-      "api_requests_per_min": 131766.92409648435,
+      "api_requests": 1699.244553799,
+      "api_requests_per_min": 44986.51397146942,
       "api_top": [
         [
           "POST events",
@@ -495,28 +507,28 @@
         ]
       ],
       "objects": 300,
-      "convergence_secs": 0.736515499
+      "convergence_secs": 2.156673335
     },
     {
       "name": "final",
       "kind": "idle",
-      "wall_secs": 30.084925545,
+      "wall_secs": 30.104885992,
       "usage": {
-        "samples": 121,
-        "rss_peak_mib": 33.3203125,
-        "rss_median_mib": 33.3203125,
-        "cpu_seconds": 0.0,
-        "cpu_mean_millicores": 0.0,
-        "cpu_peak_millicores": 0.0,
+        "samples": 120,
+        "rss_peak_mib": 34.94140625,
+        "rss_median_mib": 34.94140625,
+        "cpu_seconds": 0.009999999999999787,
+        "cpu_mean_millicores": 0.3361365713402165,
+        "cpu_peak_millicores": 40.085900075270445,
         "rss_slope_mib_per_min": 0.0,
-        "fds_max": 23,
+        "fds_max": 25,
         "threads_max": 5
       },
-      "reconciles": 0.0,
+      "reconciles": 1.0,
       "reconcile_errors": 0.0,
-      "reconcile_p95_secs": null,
-      "api_requests": 28.971691485,
-      "api_requests_per_min": 57.779816888690924,
+      "reconcile_p95_secs": 0.00475,
+      "api_requests": 31.965038002666667,
+      "api_requests_per_min": 63.70734241178189,
       "api_top": [
         [
           "PUT leases",
@@ -539,7 +551,7 @@
           1.0
         ],
         [
-          "WATCH limitranges",
+          "PATCH netbirdnamespacepolicies",
           1.0
         ],
         [
@@ -555,6 +567,6 @@
       "convergence_secs": null
     }
   ],
-  "measured_at": "2026-12-04T12:35:27.592611259Z",
-  "kit_version": "0.36.0"
+  "measured_at": "2026-12-14T20:41:52.64742463Z",
+  "kit_version": "0.38.0"
 }

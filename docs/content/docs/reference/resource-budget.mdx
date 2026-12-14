@@ -15,22 +15,22 @@ windows.
 ## Budget
 
 The limits are the kit's small-cluster budget (a few operators on a
-2-4 GiB node). The last run committed with the docs (`perf/weebo-netbird.json`, on 2026-12-04 with weebo-kit-perf 0.36.0) measured
+2-4 GiB node). The last run committed with the docs (`perf/weebo-netbird.json`, on 2026-12-14 with weebo-kit-perf 0.38.0) measured
 300 objects per load; each value is the worst phase for that limit.
 
 | Limit | Budget | Measured |  |
 | --- | --- | --- | --- |
-| Startup: spawn → leader lease held | 15 s | 0.20 s | ok |
+| Startup: spawn → leader lease held | 15 s | 0.10 s | ok |
 | Shutdown: SIGTERM → exit | 15 s | 0.01 s | ok |
-| Memory at rest (median RSS of every idle window) | 64 MiB | 33.3 MiB | ok |
-| Peak memory over the whole run | 192 MiB | 33.3 MiB | ok |
-| CPU at rest (mean of every idle window) | 10 m | 0 m | ok |
-| CPU time per object of a load | 50 ms | 1.30 ms | ok |
-| apiserver requests at rest | 60 req/min | 57.8 req/min | ok |
-| apiserver requests per object of a load | 20 req | 8.67 req | ok |
-| Time for 100 objects of a load to converge | 60 s | 0.92 s | ok |
-| Reconcile p95, any phase | 2 s | 0.10 s | ok |
-| Memory not given back: final vs baseline idle window | 10 % | 2.50 % | ok |
+| Memory at rest (median RSS of every idle window) | 64 MiB | 34.9 MiB | ok |
+| Peak memory over the whole run | 192 MiB | 34.9 MiB | ok |
+| CPU at rest (mean of every idle window) | 10 m | 0.34 m | ok |
+| CPU time per object of a load | 50 ms | 1.53 ms | ok |
+| apiserver requests at rest | 60 req/min | 63.7 req/min | **over** |
+| apiserver requests per object of a load | 20 req | 8.68 req | ok |
+| Time for 100 objects of a load to converge | 60 s | 1.28 s | ok |
+| Reconcile p95, any phase | 2 s | 0.20 s | ok |
+| Memory not given back: final vs baseline idle window | 10 % | 3.47 % | ok |
 | File descriptors not given back | 16 | 1 | ok |
 | Threads not given back | 4 | 0 | ok |
 
