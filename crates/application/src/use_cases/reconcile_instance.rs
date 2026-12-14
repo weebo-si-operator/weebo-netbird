@@ -345,7 +345,7 @@ mod tests {
     #[tokio::test]
     async fn an_unsupported_version_blocks() {
         let gateway = FakeGateway::default();
-        gateway.set_version("0.85.0");
+        gateway.set_version("0.86.0");
         let outcome = run(
             &gateway,
             &FakeCluster::default(),

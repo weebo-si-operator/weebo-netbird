@@ -23,7 +23,7 @@ spec:
       labels:
         app: netbird
     spec:
-      # The image defaults to root; it runs fine without (checked on 0.84.1).
+      # The image defaults to root; it runs fine without (checked on 0.85.1).
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
@@ -35,7 +35,7 @@ spec:
         - name: netbird
           # Pinned (tag + index digest); the release the operator is tested
           # against (docs/spike.md, scripts/live-netbird.sh).
-          image: docker.io/netbirdio/netbird-server:0.84.1@sha256:ed0d0ffd29412c74e70b99c8db7f7d739181c9e482a1d4b2a5905a37d67c24e4
+          image: docker.io/netbirdio/netbird-server:0.85.1@sha256:8d678300c3fce70c627a86e44b3878bfc1ed491be21cc2cfb397aaae231fb6d8
           env:
             # Lets POST /api/setup return the owner's PAT (create_pat).
             - name: NB_SETUP_PAT_ENABLED

@@ -17,7 +17,7 @@ Kubernetes operator managing the inside of a self-hosted NetBird as CRDs, built 
 | `NetbirdNameserverGroup`  | Namespaced | A nameserver group |
 | `NetbirdNetwork`          | Namespaced | A network with its resources and routers |
 
-Supports NetBird **0.84.x**. Releases (images, chart, signed CRDs):
+Supports NetBird **0.84.x and 0.85.x**. Releases (images, chart, signed CRDs):
 GitHub Releases; install, operations, monitoring, backup and migration
 from Terraform: the docs site in `docs/` (`task docs`, published by
 `docs-pages.yml`). One commented manifest per kind: `deploy/examples/`.
@@ -51,7 +51,7 @@ task lint        # fmt --check, clippy -D warnings, actionlint, hadolint
 task lint:helm   # helm lint + the kit's smoke renders
 task test        # unit + contract tests
 task test:all    # + contract (wiremock) and envtest integration tests
-task test:live-netbird  # the gateway, the importer and the controllers against netbird-server 0.84.1 in podman
+task test:live-netbird  # the gateway, the importer and the controllers against netbird-server 0.85.1 in podman (NETBIRD_IMAGE picks another)
 task e2e         # kind: images, cert-manager, a disposable NetBird, the chart, golden path, denials, failover, deletion
 task e2e:examples  # deploy/examples/ against the CRDs (schema and CEL), server-side dry-run
 task perf        # the resource budget (weebo-kit-perf), report in target/perf/

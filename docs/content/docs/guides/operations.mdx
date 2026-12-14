@@ -128,16 +128,17 @@ the old value (a CI secret copied by hand) must be updated.
 
 ## NetBird server upgrades
 
-Each operator release supports one NetBird minor: **0.84.x** for v0.1.
+Each operator release supports the NetBird minors it was tested against:
+**0.84.x** up to v0.2, **0.84.x and 0.85.x** since v0.3.
 NetBird's API has no stability guarantee, so a new minor is only supported
-after a release of the operator tested against it. On a NetBird `0.85.0`,
+after a release of the operator tested against it. On a NetBird `0.86.0`,
 every instance turns `Ready: False` with `UnsupportedNetbirdVersion` and
 nothing is reconciled (nothing is deleted either).
 
 - **Hold NetBird server upgrades to a new minor** (pin the image tag,
   exclude it from Renovate/automated upgrades) until an operator release
   lists it.
-- Patch releases (`0.84.2`…) are accepted.
+- Patch releases (`0.85.2`…) are accepted.
 - The instance's `Version` column (`status.version`) shows what NetBird
   answers.
 

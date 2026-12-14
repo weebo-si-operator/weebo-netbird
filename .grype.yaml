@@ -1,5 +1,22 @@
 # Accepted findings of the publish workflow's image scan (Grype), each
 # scoped and justified. Package names are regular expressions.
-# None today: CVE-2026-137898 (pam-libs) is fixed in the core-runtime
-# digest of 2026-12-02 (pam-libs 1.7.2-4.2.hum1, checked with Grype 0.120.1).
-ignore: []
+ignore:
+  # glibc 2.43-9.8.hum1 of Red Hat Hummingbird's core runtime: no fix
+  # shipped yet, and the latest hi/core-runtime digest carries this build
+  # (checked on 2026-12-14 with Grype 0.120.1). Accepted on 2026-12-14 for
+  # the main image; the `-static` image carries no glibc. Expires on
+  # 2027-01-13: drop each once Red Hat ships the fix, or re-justify it then.
+  #
+  # CVE-2026-146837: catopen loads a message catalog from a path set in
+  # LANG. The base image sets LANG=C.UTF-8; changing it takes the right to
+  # edit the operator's Deployment.
+  - vulnerability: CVE-2026-146837
+    package:
+      name: '^glibc(-common|-minimal-langpack)?$'
+      type: rpm
+  # CVE-2026-146838: buffer overflow converting to CP1255, the character
+  # set of the yi_US locale only, which the operator does not use.
+  - vulnerability: CVE-2026-146838
+    package:
+      name: '^glibc(-common|-minimal-langpack)?$'
+      type: rpm

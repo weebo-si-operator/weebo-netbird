@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # kind e2e (`task e2e`, .github/workflows/e2e.yml): deploys cert-manager, a
-# disposable NetBird 0.84.1 and the operator chart into the current kube
+# disposable NetBird 0.85.1 and the operator chart into the current kube
 # context, bootstraps NetBird the way scripts/live-netbird.sh does (owner PAT
 # from /api/setup, then the operator's service user and its PAT), then walks
 # the golden path — instance, namespace policy, groups, then team-a's setup

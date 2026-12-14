@@ -5,7 +5,7 @@ description: Install the chart, give the operator its NetBird token, connect the
 
 The operator ships as a Helm chart that installs the CRDs, the operator
 Deployment and its admission webhook. NetBird itself is not part of it:
-keep running your NetBird management server (0.84.x) as you do today.
+keep running your NetBird management server (0.84.x or 0.85.x) as you do today.
 
 ## Before you begin
 
@@ -16,7 +16,7 @@ keep running your NetBird management server (0.84.x) as you do today.
   Without it, set `webhook.certManager.enabled=false` and provide
   `webhook.tls.secretName` (a `kubernetes.io/tls` Secret valid for
   `<fullname>.<namespace>.svc`) and `webhook.caBundle` yourself.
-- **A NetBird management server 0.84.x**, reachable from the operator
+- **A NetBird management server 0.84.x or 0.85.x**, reachable from the operator
   pods. Any other minor version makes the instance `Ready: False` with
   `UnsupportedNetbirdVersion` (see
   [Operations](/docs/guides/operations#netbird-server-upgrades)).
