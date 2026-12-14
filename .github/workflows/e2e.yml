@@ -2,7 +2,7 @@ name: E2E
 
 # kind end to end (`task e2e`, deploy/e2e/run.sh): the operator image,
 # installed by the Helm chart next to cert-manager and a disposable NetBird
-# 0.84.1 (bootstrapped through /api/setup), then the golden path,
+# 0.85.1 (bootstrapped through /api/setup), then the golden path,
 # admission denials, leader failover and deletion policies.
 #
 # Runs on PRs touching what ships, weekly, on demand, and as the gate of

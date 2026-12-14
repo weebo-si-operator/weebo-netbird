@@ -8,7 +8,7 @@
 # See docs/spike.md for what each step showed on 0.84.1.
 set -euo pipefail
 
-IMAGE="${NETBIRD_IMAGE:-docker.io/netbirdio/netbird-server:0.84.1}"
+IMAGE="${NETBIRD_IMAGE:-docker.io/netbirdio/netbird-server:0.85.1}"
 PORT="${NETBIRD_PORT:-18089}"
 NAME="weebo-netbird-live-$$"
 URL="http://localhost:${PORT}"

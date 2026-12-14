@@ -135,6 +135,10 @@ unmanaged (warned). Docs: `docs/content/docs/importing.mdx`.
 
 ## Verified live (0.84.1)
 
+0.85.1 supported since v0.3.0 (2026-12-14): `task test:live-netbird` green
+on 0.84.1 and on 0.85.1 (3/3 each), no client change needed. It is the
+version the live suite and the e2e run by default.
+
 See `docs/spike.md`: bootstrap, service-user PAT renewal, D9 full-replace,
 D27 masked prefix, rate-limit answer, each kind's CRUD.
 

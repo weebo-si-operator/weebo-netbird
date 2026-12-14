@@ -5,9 +5,9 @@
 /// The lowest supported version, inclusive.
 pub const MIN: (u64, u64, u64) = (0, 84, 0);
 /// The first unsupported version.
-pub const MAX_EXCLUSIVE: (u64, u64, u64) = (0, 85, 0);
+pub const MAX_EXCLUSIVE: (u64, u64, u64) = (0, 86, 0);
 /// The version the live suite runs (`task test:live-netbird`).
-pub const TESTED: &str = "0.84.1";
+pub const TESTED: &str = "0.85.1";
 
 /// `0.84.1` (a leading `v` allowed, a suffix after `-` ignored).
 pub fn parse(version: &str) -> Option<(u64, u64, u64)> {
@@ -43,7 +43,8 @@ mod tests {
     fn the_tested_release_is_supported() {
         assert_eq!(check(TESTED), Ok(()));
         assert_eq!(check("v0.84.9"), Ok(()));
-        assert!(check("0.85.0").unwrap_err().contains("outside"));
+        assert_eq!(check("0.85.0"), Ok(()));
+        assert!(check("0.86.0").unwrap_err().contains("outside"));
         assert!(check("0.83.2").is_err());
         assert!(check("development").unwrap_err().contains("not a release"));
         assert_eq!(parse("0.84.1-rc.1"), Some((0, 84, 1)));

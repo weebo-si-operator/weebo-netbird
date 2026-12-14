@@ -5,7 +5,7 @@ export default function HomePage() {
   return (
     <OperatorHome
       site={site}
-      label="Kubernetes operator · NetBird 0.84"
+      label="Kubernetes operator · NetBird 0.84, 0.85"
       caption="Manage the inside of an existing self-hosted NetBird — groups, setup keys, access policies, routes, DNS and networks — as Kubernetes custom resources, with GitOps-friendly status and a namespace allow-list."
       actions={[
         { href: '/docs/getting-started', label: 'Get started', primary: true },
